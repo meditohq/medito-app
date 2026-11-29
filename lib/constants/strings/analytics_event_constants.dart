@@ -645,6 +645,12 @@ class AnalyticsEventConstants {
   /// Set on every launch and foreground, and when the user toggles reminders.
   static const String userPropRemindersOn = 'reminders_on';
 
+  /// GA4 user property for the OS notification permission on its own,
+  /// whatever the reminder setting: 'granted', 'provisional' (iOS quiet
+  /// delivery) or 'denied' (refused, or never asked). Set together with
+  /// [userPropRemindersOn]: every launch, foreground and reminder toggle.
+  static const String userPropNotifPermission = 'notif_permission';
+
   /// Logged once per iOS install with Apple's AdServices answer for whether
   /// the install came from an Apple Ads campaign. Params: attributed
   /// ('true' / 'false'); when attributed also campaign_id, ad_group_id,
