@@ -645,6 +645,12 @@ class AnalyticsEventConstants {
   /// Set on every launch and foreground, and when the user toggles reminders.
   static const String userPropRemindersOn = 'reminders_on';
 
+  /// GA4 user property for the OS notification permission on its own,
+  /// whatever the reminder setting: 'granted', 'provisional' (iOS quiet
+  /// delivery) or 'denied' (refused, or never asked). Set together with
+  /// [userPropRemindersOn]: every launch, foreground and reminder toggle.
+  static const String userPropNotifPermission = 'notif_permission';
+
   /// Logged once per iOS install with Apple's AdServices answer for whether
   /// the install came from an Apple Ads campaign. Params: attributed
   /// ('true' / 'false'); when attributed also campaign_id, ad_group_id,
@@ -721,10 +727,48 @@ class AnalyticsEventConstants {
   /// designed" from "B degraded to A".
   static const String paramInlineRendered = 'inline_rendered';
 
+  /// `end_screen_milestone_refresh` A/B, on the end-screen donation card
+  /// events: this install's arm ('A' normal card, 'B' personal-stat card on
+  /// milestone sessions). Its own key because `variant_id` on these events
+  /// still belongs to `end_screen_inline_pay`.
+  static const String paramMilestoneRefresh = 'milestone_refresh';
+
+  /// Which milestone this end screen's session crossed ('sessions' or
+  /// 'streak'), logged in BOTH arms so milestone showings compare like with
+  /// like. Absent on ordinary showings.
+  static const String paramMilestoneKind = 'milestone_kind';
+
+  /// The threshold crossed, e.g. 25 sessions or a 30-day streak.
+  static const String paramMilestoneValue = 'milestone_value';
+
   /// paywall_id for the inline end-screen pay flow (variant B), so its
   /// donation_* / payment_failed events are distinguishable from the webview
   /// ('paywall_webview') and onboarding native page ('paywall_native').
   static const String paywallIdEndScreenInline = 'paywall_end_screen_inline';
+
+  /// Logged when the splash screen gives up on startup and shows the
+  /// "offline mode" message. That fallback fires on more than a missing
+  /// connection (slow or blocked routes tripping the watchdog, server
+  /// errors, failed sign-in), so this carries [paramStartupPath],
+  /// [paramStartupStep], [paramErrorKind], [paramErrorType] and
+  /// [paramElapsedMs]. Read it by country: a regional block shows up as one
+  /// country with a high rate of timeout / network_* kinds.
+  static const String offlineModeEntered = 'offline_mode_entered';
+
+  /// On [offlineModeEntered]: which fallback fired ('services_init',
+  /// 'auth_check', 'anonymous_sign_in').
+  static const String paramStartupPath = 'startup_path';
+
+  /// On [offlineModeEntered]: the startup step in progress when it failed
+  /// ('auth_init', 'headers_push_token', 'fetch_user', ...).
+  static const String paramStartupStep = 'startup_step';
+
+  /// On [offlineModeEntered]: the Dart type of the error.
+  static const String paramErrorType = 'error_type';
+
+  /// On [offlineModeEntered]: milliseconds from the start of the auth check
+  /// to the failure.
+  static const String paramElapsedMs = 'elapsed_ms';
 
   /// Parameter on [endScreenDonationCardLoadFailed]: the failure class, e.g.
   /// 'network_offline', 'network_hostLookup', 'timeout', 'server',

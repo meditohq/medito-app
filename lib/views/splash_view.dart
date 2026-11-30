@@ -24,6 +24,7 @@ import 'package:medito/services/analytics/play_install_referrer_service.dart';
 import 'package:medito/services/deep_link_service.dart';
 import 'package:medito/services/network/header_service.dart';
 import 'package:medito/utils/logger.dart';
+import 'package:medito/utils/startup_failure_log.dart';
 import 'package:medito/app_globals.dart' show appReadyCompleter;
 import 'package:medito/views/bottom_navigation/bottom_navigation_bar_view.dart';
 import 'package:medito/views/downloads/downloads_view.dart';
@@ -50,6 +51,11 @@ class SplashViewState extends ConsumerState<SplashView>
   var _showAccountButtons = false;
   var _isLoading = true;
   var _isSigningIn = false;
+
+  // Where startup currently is, so a failure (above all a watchdog timeout,
+  // which says nothing about its cause) can name the step it was stuck on.
+  var _startupStep = StartupFailure.stepAuthInit;
+  final _startupClock = Stopwatch();
 
   @override
   void initState() {
@@ -224,6 +230,11 @@ class SplashViewState extends ConsumerState<SplashView>
   Future<void> _checkAuthAndInitialize() async {
     var auth = ref.read(authRepositorySyncProvider);
 
+    _startupStep = StartupFailure.stepAuthInit;
+    _startupClock
+      ..reset()
+      ..start();
+
     try {
       AppLogger.i('SPLASH', 'Starting auth initialization');
       await auth.initializeUser();
@@ -250,6 +261,8 @@ class SplashViewState extends ConsumerState<SplashView>
           stackTrace,
         );
       }
+
+      _startupStep = StartupFailure.stepAttribution;
 
       // Wait for the initial deep link check to complete before applying UTM
       // parameters. On a fresh install from Apple Search Ads the deferred deep
@@ -328,12 +341,17 @@ class SplashViewState extends ConsumerState<SplashView>
           await _openApp(
             const RootPageView(firstChild: BottomNavigationBarView()),
           );
-        } catch (e) {
+        } catch (e, stackTrace) {
           // If services initialization fails (likely due to network issues),
           // navigate to downloads view for offline access
           AppLogger.w(
             'SPLASH',
             'Services initialization failed, going offline: $e',
+          );
+          _recordOfflineFallback(
+            StartupFailure.pathServicesInit,
+            e,
+            stackTrace,
           );
           if (!mounted) return;
 
@@ -360,9 +378,9 @@ class SplashViewState extends ConsumerState<SplashView>
       CrashlyticsService().recordError(
         e,
         stackTrace,
-        reason:
-            'SplashView: Error in _checkAuthAndInitialize, navigating to DownloadsView',
+        reason: 'SplashView: Error in _checkAuthAndInitialize, navigating to DownloadsView',
       );
+      _recordOfflineFallback(StartupFailure.pathAuthCheck, e, stackTrace);
       if (!mounted) return;
 
       setState(() {
@@ -384,6 +402,11 @@ class SplashViewState extends ConsumerState<SplashView>
   Future<void> _handleAnonymousSignIn() async {
     setState(() => _isSigningIn = true);
     var auth = ref.read(authRepositorySyncProvider);
+
+    _startupStep = StartupFailure.stepAnonymousSignIn;
+    _startupClock
+      ..reset()
+      ..start();
 
     try {
       await auth.signInAnonymously();
@@ -429,9 +452,8 @@ class SplashViewState extends ConsumerState<SplashView>
           ),
           actions: [
             MeditoDialogSecondaryButton(
-              label: AppLocalizations.of(
-                context,
-              )!.emailExistsContinueNewAccount,
+              label: AppLocalizations.of(context)!
+                  .emailExistsContinueNewAccount,
               onPressed: () => Navigator.of(context).pop(false),
             ),
             MeditoDialogPrimaryButton(
@@ -478,6 +500,7 @@ class SplashViewState extends ConsumerState<SplashView>
         stackTrace,
         reason: 'SplashView: Failed to initialize user (anonymous sign-in)',
       );
+      _recordOfflineFallback(StartupFailure.pathAnonymousSignIn, e, stackTrace);
       if (!mounted) return;
 
       showSnackBar(context, AppLocalizations.of(context)!.offlineMode);
@@ -494,12 +517,54 @@ class SplashViewState extends ConsumerState<SplashView>
     }
   }
 
+  /// Records why startup fell back to offline mode: a GA4 event (so it can be
+  /// counted by country and version), a line for the Debug info screen, and,
+  /// for watchdog timeouts, a Crashlytics non-fatal. The other failures
+  /// already reach Crashlytics where they are caught; the watchdog's
+  /// TimeoutException is raised out here and was recorded nowhere.
+  void _recordOfflineFallback(String path, Object error, StackTrace stack) {
+    final failure = StartupFailure(
+      path: path,
+      step: _startupStep,
+      error: error,
+      elapsed: _startupClock.elapsed,
+    );
+    AppLogger.w('SPLASH', 'Offline fallback:\n${failure.describe()}');
+
+    if (error is TimeoutException) {
+      CrashlyticsService().recordError(
+        error,
+        stack,
+        reason: 'SplashView: startup watchdog timed out at ${failure.step}',
+        information: ['path: $path', 'step: ${failure.step}'],
+      );
+    }
+
+    unawaited(() async {
+      try {
+        await failure.save(await SharedPreferences.getInstance());
+      } catch (e) {
+        AppLogger.w('SPLASH', 'Could not save startup failure: $e');
+      }
+      try {
+        await FirebaseAnalyticsService().logEvent(
+          name: AnalyticsEventConstants.offlineModeEntered,
+          parameters: failure.analyticsParams,
+        );
+      } catch (e) {
+        AppLogger.w('SPLASH', 'Could not log offline_mode_entered: $e');
+      }
+    }());
+  }
+
   Future<void> _initializeServices() async {
     try {
       AppLogger.i('SPLASH', 'Starting services initialization');
 
       // Initialize device info and headers (which now includes user's language preference)
+      _startupStep = StartupFailure.stepDeviceInfo;
       final deviceInfo = await ref.read(deviceAndAppInfoProvider.future);
+      _startupStep = StartupFailure.stepHeaders;
       final headerService = HeaderService(deviceInfo);
       await headerService.initialise();
       AppLogger.i('SPLASH', 'Header service initialized');
@@ -509,6 +574,7 @@ class SplashViewState extends ConsumerState<SplashView>
       ref.read(paymentConfigProvider.future).ignore();
 
       // Initialize user data (don't fail if network is unavailable)
+      _startupStep = StartupFailure.stepFetchUser;
       try {
         AppLogger.i('SPLASH', 'Fetching user data...');
         final userData = await ref.read(meProvider.future);
@@ -533,6 +599,7 @@ class SplashViewState extends ConsumerState<SplashView>
         }
       }
 
+      _startupStep = StartupFailure.stepRootProviders;
       ref.read(rootCombineProvider(context));
       AppLogger.i('SPLASH', 'Services initialization complete');
     } catch (e, stackTrace) {
