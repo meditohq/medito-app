@@ -746,6 +746,30 @@ class AnalyticsEventConstants {
   /// ('paywall_webview') and onboarding native page ('paywall_native').
   static const String paywallIdEndScreenInline = 'paywall_end_screen_inline';
 
+  /// Logged when the splash screen gives up on startup and shows the
+  /// "offline mode" message. That fallback fires on more than a missing
+  /// connection (slow or blocked routes tripping the watchdog, server
+  /// errors, failed sign-in), so this carries [paramStartupPath],
+  /// [paramStartupStep], [paramErrorKind], [paramErrorType] and
+  /// [paramElapsedMs]. Read it by country: a regional block shows up as one
+  /// country with a high rate of timeout / network_* kinds.
+  static const String offlineModeEntered = 'offline_mode_entered';
+
+  /// On [offlineModeEntered]: which fallback fired ('services_init',
+  /// 'auth_check', 'anonymous_sign_in').
+  static const String paramStartupPath = 'startup_path';
+
+  /// On [offlineModeEntered]: the startup step in progress when it failed
+  /// ('auth_init', 'headers_push_token', 'fetch_user', ...).
+  static const String paramStartupStep = 'startup_step';
+
+  /// On [offlineModeEntered]: the Dart type of the error.
+  static const String paramErrorType = 'error_type';
+
+  /// On [offlineModeEntered]: milliseconds from the start of the auth check
+  /// to the failure.
+  static const String paramElapsedMs = 'elapsed_ms';
+
   /// Parameter on [endScreenDonationCardLoadFailed]: the failure class, e.g.
   /// 'network_offline', 'network_hostLookup', 'timeout', 'server',
   /// 'unauthorized'. Added because the Android resume-time failure (Sep 2026)

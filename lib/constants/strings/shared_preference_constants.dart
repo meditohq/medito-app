@@ -220,4 +220,7 @@ class SharedPreferenceConstants {
   // Cover URL of the timer track, last fetched; shown behind the Timer
   // screen (offline from the image disk cache).
   static const String timerCoverUrl = 'timer_cover_url';
+  // Why the splash screen last fell back to offline mode (StartupFailure
+  // .describe()); shown on the Debug info screen for support.
+  static const String lastStartupFailure = 'last_startup_failure';
 }

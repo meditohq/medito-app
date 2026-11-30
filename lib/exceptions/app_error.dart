@@ -32,6 +32,12 @@ enum NetworkFailureKind {
 
   /// The host answered but refused or dropped the connection.
   connectionRefused,
+
+  /// TCP connected but the TLS handshake failed (dart:io [TlsException]).
+  /// With working internet this points at something between the phone and
+  /// the edge: a filtering proxy, a blocked or throttled route, or a wrong
+  /// device clock.
+  tlsHandshake,
 }
 
 final class NetworkConnectionError extends AppError {
@@ -50,16 +56,26 @@ final class NetworkConnectionError extends AppError {
     final kind = classifySocketException(e);
     return NetworkConnectionError(
       message: switch (kind) {
-        NetworkFailureKind.hostLookup =>
-          "Couldn't reach Medito's servers. Check for a VPN, ad blocker or Private DNS setting.",
+        NetworkFailureKind.hostLookup => "Couldn't reach Medito's servers. Check for a VPN, ad blocker or Private DNS setting.",
         NetworkFailureKind.connectTimeout =>
           "Connection to Medito's servers timed out. Please try again.",
-        NetworkFailureKind.connectionRefused =>
+        NetworkFailureKind.connectionRefused ||
+        NetworkFailureKind.tlsHandshake =>
           "Couldn't connect to Medito's servers. Please try again later.",
         NetworkFailureKind.offline => 'No internet connection',
       },
       originalException: e,
       kind: kind,
+    );
+  }
+
+  /// A failed TLS handshake. dart:io raises this as a [TlsException], not a
+  /// [SocketException], so without this it was reported as an unknown error.
+  factory NetworkConnectionError.fromTlsException(TlsException e) {
+    return NetworkConnectionError(
+      message: "Couldn't connect to Medito's servers. Please try again later.",
+      originalException: e,
+      kind: NetworkFailureKind.tlsHandshake,
     );
   }
 
@@ -71,6 +87,12 @@ final class NetworkConnectionError extends AppError {
       return os == null
           ? e.message
           : '${e.message} (${os.message}, errno ${os.errorCode})';
+    }
+    if (e is TlsException) {
+      final os = e.osError;
+      return os == null
+          ? '${e.type}: ${e.message}'
+          : '${e.type}: ${e.message} (${os.message}, errno ${os.errorCode})';
     }
     return e?.toString() ?? message;
   }
@@ -143,16 +165,14 @@ final class EmailExistsError extends AppError {
 
   const EmailExistsError({
     this.email,
-    super.message =
-        'Looks like you have signed in with an email address before. Would you like to sign in with your email address again?',
+    super.message = 'Looks like you have signed in with an email address before. Would you like to sign in with your email address again?',
   });
 }
 
 /// Error indicating that the client ID is already associated with a different email address.
 final class EmailMismatchError extends AppError {
   const EmailMismatchError({
-    super.message =
-        'This account is already linked to a different email address. Please use the original email.',
+    super.message = 'This account is already linked to a different email address. Please use the original email.',
   });
 }
 
@@ -166,8 +186,7 @@ class StorageReadError extends AppError {
 /// Error indicating that the email provided is associated with an inactive account.
 class InactiveEmailError extends AppError {
   const InactiveEmailError({
-    super.message =
-        'This email address is currently unable to receive messages due to email provider restrictions or delivery issues. Please try using a different email address.',
+    super.message = 'This email address is currently unable to receive messages due to email provider restrictions or delivery issues. Please try using a different email address.',
   });
 }
 
