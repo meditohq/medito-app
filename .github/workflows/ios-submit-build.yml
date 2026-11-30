@@ -56,7 +56,7 @@ jobs:
           persist-credentials: false
           path: current
 
-      - uses: ruby/setup-ruby@v1.338.0
+      - uses: ruby/setup-ruby@v1.343.0
         with:
           ruby-version: '3.2'
           bundler-cache: true

@@ -74,7 +74,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: ruby/setup-ruby@v1.338.0
+      - uses: ruby/setup-ruby@v1.343.0
         with:
           ruby-version: '3.2'
           bundler-cache: true
@@ -614,7 +614,7 @@ jobs:
           name: wear-prod-release
           path: build/wear/outputs/apk/prod/release/
 
-      - uses: ruby/setup-ruby@v1.338.0
+      - uses: ruby/setup-ruby@v1.343.0
         with:
           ruby-version: '3.2'
           bundler-cache: true
@@ -1273,7 +1273,7 @@ jobs:
 
       # Bundler-managed fastlane, so the fastlane version CI runs is the one
       # pinned in ios/Gemfile.lock. Lanes are invoked as `bundle exec fastlane`.
-      - uses: ruby/setup-ruby@v1.338.0
+      - uses: ruby/setup-ruby@v1.343.0
         with:
           ruby-version: '3.2'
           bundler-cache: true
