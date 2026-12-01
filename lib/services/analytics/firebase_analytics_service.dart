@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:medito/providers/donation/announcement_donation_experiment.dart';
+import 'package:medito/providers/donation/end_screen_milestone_experiment.dart';
 import 'package:medito/providers/donation/supporter_appeal_experiment.dart';
 
 import 'package:firebase_analytics/firebase_analytics.dart';
@@ -520,6 +521,7 @@ class FirebaseAnalyticsService {
             if (isDonation) ...{
               ...SupporterAppealExperiment(prefs).paymentMetadata(),
               ...AnnouncementDonationExperiment.paymentMetadata(prefs),
+              ...EndScreenMilestoneExperiment.paymentMetadata(prefs),
             },
             ...?parameters,
           },
@@ -788,8 +790,20 @@ class FirebaseAnalyticsService {
     );
   }
 
+  /// Value of the `notif_permission` user property for an OS notification
+  /// permission status. iOS reports "never asked" as denied, so 'denied'
+  /// covers both people who refused and people who were never prompted.
+  @visibleForTesting
+  static String notificationPermissionValue(PermissionStatus status) {
+    if (status.isGranted) return 'granted';
+    if (status.isProvisional) return 'provisional';
+    return 'denied';
+  }
+
   /// Sets `reminders_on` from the reminder pref and the OS notification
   /// permission, which the user can revoke in system settings at any time.
+  /// Also sets `notif_permission` (the OS permission on its own), so users
+  /// who can receive a push but have reminders off are countable.
   static Future<void> applyRemindersOnProperty() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -799,9 +813,14 @@ class FirebaseAnalyticsService {
           prefs.getBool(SharedPreferenceConstants.dailyReminderEnabled) ??
           (prefs.getInt(SharedPreferenceConstants.savedHours) != null &&
               prefs.getInt(SharedPreferenceConstants.savedMinutes) != null);
-      final granted = enabled && await Permission.notification.isGranted;
+      final status = await Permission.notification.status;
+      final granted = enabled && status.isGranted;
       final analyticsService = FirebaseAnalyticsService();
       await analyticsService.initialize();
+      await analyticsService.setUserProperty(
+        name: AnalyticsEventConstants.userPropNotifPermission,
+        value: notificationPermissionValue(status),
+      );
       await analyticsService.setUserProperty(
         name: AnalyticsEventConstants.userPropRemindersOn,
         value: !enabled
@@ -813,7 +832,7 @@ class FirebaseAnalyticsService {
     } catch (e, stackTrace) {
       AppLogger.e(
         'FIREBASE_ANALYTICS',
-        'Failed to set reminders_on user property',
+        'Failed to set reminders_on / notif_permission user properties',
         e,
         stackTrace,
       );

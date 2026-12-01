@@ -241,9 +241,8 @@ class HttpApiService {
   );
 
   Uri _buildUri(String path, [Map<String, dynamic>? queryParams]) {
-    return Uri.parse(
-      '$contentBaseUrl$path',
-    ).replace(queryParameters: queryParams);
+    return Uri.parse('$contentBaseUrl$path')
+        .replace(queryParameters: queryParams);
   }
 
   Uri _buildAuthUri(String path) {
@@ -335,6 +334,16 @@ class HttpApiService {
     } on SocketException catch (e, stackTrace) {
       AppLogger.e('HTTP', 'Network Error (SocketException)', e, stackTrace);
       final error = NetworkConnectionError.fromSocketException(e);
+      CrashlyticsService().recordNetworkFailure(
+        error,
+        stackTrace,
+        host: Uri.tryParse(contentBaseUrl)?.host,
+        source: 'HttpApi',
+      );
+      throw error;
+    } on TlsException catch (e, stackTrace) {
+      AppLogger.e('HTTP', 'Network Error (TlsException)', e, stackTrace);
+      final error = NetworkConnectionError.fromTlsException(e);
       CrashlyticsService().recordNetworkFailure(
         error,
         stackTrace,

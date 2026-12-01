@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+
 import 'package:flutter/foundation.dart'; // Import for visibleForTesting
 import 'package:medito/constants/constants.dart' hide AuthTokens;
 import 'package:medito/constants/network_constants.dart';
@@ -367,6 +368,16 @@ class AuthApiService {
         source: 'AuthApi',
       );
       throw error;
+    } on TlsException catch (e, stackTrace) {
+      AppLogger.e('AUTH', 'Network error (TlsException)', e, stackTrace);
+      final error = NetworkConnectionError.fromTlsException(e);
+      _crashlyticsService.recordNetworkFailure(
+        error,
+        stackTrace,
+        host: Uri.tryParse(_baseUrl)?.host,
+        source: 'AuthApi',
+      );
+      throw error;
     } on TimeoutException catch (e, stackTrace) {
       AppLogger.e('AUTH', 'Request timeout', e, stackTrace);
       throw const TimeoutError();
@@ -425,9 +436,7 @@ class AuthApiService {
         if (errorCode == 'EMAIL_MISMATCH' &&
             statusCode == HttpStatus.forbidden) {
           throw EmailMismatchError(
-            message:
-                errorMessage ??
-                'This account is already linked to a different email address. Please use the original email.',
+            message: errorMessage ?? 'This account is already linked to a different email address. Please use the original email.',
           );
         }
 

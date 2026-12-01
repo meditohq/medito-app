@@ -15,6 +15,7 @@ import 'package:medito/views/home/widgets/header/home_header_widget.dart';
 import 'package:medito/views/onboarding/onboarding_pager_screen.dart';
 import 'package:medito/widgets/snackbar_widget.dart';
 import 'package:medito/utils/logger.dart';
+import 'package:medito/utils/startup_failure_log.dart';
 import 'package:medito/services/history/app_history_service.dart';
 import 'package:medito/services/stats_backup_service.dart';
 import 'package:medito/providers/shared_preference/shared_preference_provider.dart';
@@ -142,6 +143,15 @@ class DebugInfoScreen extends ConsumerWidget {
             body: _formatSignInHistory(ref),
             emptyText: 'No sign-ins recorded yet',
           ),
+          const SizedBox(height: 24),
+          const Divider(),
+          const SizedBox(height: 8),
+          _buildHistorySection(
+            context,
+            title: 'Last Startup Failure',
+            body: StartupFailure.read(ref.read(sharedPreferencesProvider)),
+            emptyText: 'None recorded',
+          ),
           if (kDebugMode) ...[
             const SizedBox(height: 24),
             const Divider(),
@@ -196,18 +206,16 @@ class DebugInfoScreen extends ConsumerWidget {
               Text(
                 'No pending reminders',
                 style: context.text.body.copyWith(
-                  color: Theme.of(
-                    context,
-                  ).colorScheme.onSurface.withValues(alpha: 0.7),
+                  color: Theme.of(context).colorScheme.onSurface
+                      .withValues(alpha: 0.7),
                 ),
               ),
               const SizedBox(height: 8),
               Text(
                 'Note: On Android, notifications scheduled with inexactAllowWhileIdle may not appear in pending notifications.',
                 style: context.text.caption.copyWith(
-                  color: Theme.of(
-                    context,
-                  ).colorScheme.onSurface.withValues(alpha: 0.5),
+                  color: Theme.of(context).colorScheme.onSurface
+                      .withValues(alpha: 0.5),
                 ),
               ),
             ],
@@ -571,6 +579,11 @@ class DebugInfoScreen extends ConsumerWidget {
     final signInHistory = _formatSignInHistory(ref);
     if (signInHistory.isNotEmpty) {
       fullInfo = '$fullInfo\n\nSign-In History:\n$signInHistory';
+    }
+
+    final startupFailure = StartupFailure.read(prefs);
+    if (startupFailure.isNotEmpty) {
+      fullInfo = '$fullInfo\n\nLast Startup Failure:\n$startupFailure';
     }
 
     await Clipboard.setData(ClipboardData(text: fullInfo));
