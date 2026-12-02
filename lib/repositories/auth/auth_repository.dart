@@ -16,7 +16,6 @@ import 'package:flutter/foundation.dart';
 import 'dart:io';
 import 'package:medito/services/analytics/crashlytics_service.dart';
 import 'package:medito/services/analytics/firebase_analytics_service.dart';
-import 'package:medito/services/analytics/meta_sdk_service.dart';
 import 'package:medito/services/history/app_history_service.dart';
 import 'package:medito/utils/logger.dart';
 
@@ -856,7 +855,6 @@ class AuthRepositoryImpl extends AuthRepository {
     try {
       await FirebaseAnalyticsService().clearUserId();
       await FirebaseAnalyticsService().resetAnalyticsData();
-      await MetaSdkService.instance.setUserId(null);
       dev.log('[AUTH_REPO] Firebase Analytics user ID cleared', level: 500);
     } catch (e) {
       dev.log(

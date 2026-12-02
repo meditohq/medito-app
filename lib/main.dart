@@ -33,7 +33,6 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:medito/services/analytics/crashlytics_service.dart';
 import 'package:medito/services/analytics/firebase_analytics_service.dart';
-import 'package:medito/services/analytics/meta_sdk_service.dart';
 import 'package:medito/services/history/app_history_service.dart';
 import 'package:medito/services/home_widget_service.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -102,7 +101,7 @@ void main() async {
   });
 
   if (isMockMode) {
-    AppLogger.d('MAIN', 'Mock mode: skipping Firebase, Stripe, Meta SDK');
+    AppLogger.d('MAIN', 'Mock mode: skipping Firebase, Stripe');
   }
 
   var prefs = await initializeSharedPreferences();
@@ -190,12 +189,6 @@ void main() async {
 
     // Initialize Stripe
     await _configureStripe();
-
-    // Initialize Meta (Facebook) App Events
-    // init() now checks the analyticsMetaEnabled preference internally
-    // and skips SDK construction when disabled.
-    await MetaSdkService.instance.init();
-    AppLogger.d('MAIN', 'Meta SDK init complete');
   }
 
   await initializeAudioService();
