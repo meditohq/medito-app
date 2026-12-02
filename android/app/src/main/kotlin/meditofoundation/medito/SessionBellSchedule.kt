@@ -29,8 +29,15 @@ internal class SessionBellSchedule(pattern: String = "beginningMiddleEnd") {
     private var end = false
     private var intervalTicksFired = 0
 
+    // Whether the cue update() last reported was the end-of-session bell. It
+    // has its own three-strike sound, so it cannot be mistaken for one more
+    // interval or middle bell.
+    var lastCueWasEnd = false
+        private set
+
+    // The end bell lasts eight seconds; leave it that much wall-clock time.
     private fun endPosition(duration: Long, speed: Double): Long =
-        maxOf(duration / 2, duration - (6000 * speed).toLong())
+        maxOf(duration / 2, duration - (8000 * speed).toLong())
 
     fun reset() { started = false; beginning = false; middle = false; end = false; intervalTicksFired = 0 }
 
@@ -57,6 +64,7 @@ internal class SessionBellSchedule(pattern: String = "beginningMiddleEnd") {
             }
             beginning = !hasBeginning || position >= 4000
         }
+        lastCueWasEnd = false
         if (!beginning && position >= 2000) {
             beginning = true
             return true
@@ -65,6 +73,7 @@ internal class SessionBellSchedule(pattern: String = "beginningMiddleEnd") {
             end = true
             if (hasEnd) {
                 middle = true
+                lastCueWasEnd = true
                 return true
             }
         }

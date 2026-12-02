@@ -64,23 +64,36 @@ void main() {
     expect(cues.update(start, duration), isTrue);
   });
 
-  test('final bell starts six wall-clock seconds before completion', () {
+  test('final bell starts eight wall-clock seconds before completion', () {
     cues.update(Duration.zero, duration);
     cues.update(start, duration);
     cues.update(const Duration(minutes: 5), duration);
+    expect(cues.update(const Duration(seconds: 591), duration), isFalse);
+    expect(cues.update(const Duration(seconds: 592), duration), isTrue);
     expect(cues.update(const Duration(seconds: 593), duration), isFalse);
-    expect(cues.update(const Duration(seconds: 594), duration), isTrue);
-    expect(cues.update(const Duration(seconds: 595), duration), isFalse);
     expect(cues.update(duration, duration), isFalse);
   });
 
-  test('final cue allows six seconds at double and half speed', () {
+  test('only the final bell is marked as the end, among minute bells', () {
+    final cues = SessionBellSchedule(intervalSeconds: 60);
+    cues.update(Duration.zero, duration);
+    expect(cues.update(start, duration), isTrue);
+    expect(cues.lastCueWasEnd, isFalse);
+    expect(cues.update(const Duration(minutes: 5), duration), isTrue);
+    expect(cues.lastCueWasEnd, isFalse);
+    expect(cues.update(const Duration(minutes: 9), duration), isTrue);
+    expect(cues.lastCueWasEnd, isFalse);
+    expect(cues.update(const Duration(seconds: 592), duration), isTrue);
+    expect(cues.lastCueWasEnd, isTrue);
+  });
+
+  test('final cue allows eight seconds at double and half speed', () {
     for (final speed in [.5, 2.0]) {
       cues.reset();
       cues.update(Duration.zero, duration, speed: speed);
       cues.update(start, duration, speed: speed);
       cues.update(const Duration(minutes: 5), duration, speed: speed);
-      final cue = duration - Duration(milliseconds: (6000 * speed).round());
+      final cue = duration - Duration(milliseconds: (8000 * speed).round());
       expect(
         cues.update(
           cue - const Duration(milliseconds: 1),
@@ -97,7 +110,7 @@ void main() {
     cues.seek(const Duration(seconds: 598), duration);
     expect(cues.update(const Duration(seconds: 598), duration), isFalse);
     cues.seek(const Duration(seconds: 590), duration);
-    expect(cues.update(const Duration(seconds: 594), duration), isTrue);
+    expect(cues.update(const Duration(seconds: 592), duration), isTrue);
   });
 
   test('very short sessions merge middle and final cues', () {
@@ -114,8 +127,8 @@ void main() {
     expect(cues.update(Duration.zero, duration), isFalse);
     expect(cues.update(start, duration), isTrue);
     expect(cues.update(const Duration(minutes: 5), duration), isFalse);
-    expect(cues.update(const Duration(seconds: 594), duration), isTrue);
-    expect(cues.update(const Duration(seconds: 595), duration), isFalse);
+    expect(cues.update(const Duration(seconds: 592), duration), isTrue);
+    expect(cues.update(const Duration(seconds: 593), duration), isFalse);
   });
 
   test('every combination rings only its selected cues', () {
@@ -135,11 +148,11 @@ void main() {
       );
       expect(cues.update(const Duration(minutes: 5), duration), isFalse);
       expect(
-        cues.update(const Duration(seconds: 594), duration),
+        cues.update(const Duration(seconds: 592), duration),
         pattern.hasEnd,
         reason: pattern.name,
       );
-      expect(cues.update(const Duration(seconds: 595), duration), isFalse);
+      expect(cues.update(const Duration(seconds: 593), duration), isFalse);
     }
   });
 
@@ -155,7 +168,7 @@ void main() {
       cues.seek(Duration.zero, duration);
       expect(cues.update(Duration.zero, duration), isFalse);
       expect(cues.update(const Duration(minutes: 5), duration), isTrue);
-      expect(cues.update(const Duration(seconds: 594), duration), isFalse);
+      expect(cues.update(const Duration(seconds: 592), duration), isFalse);
     },
   );
 

@@ -26,10 +26,15 @@ class SessionBellSchedule {
   bool _end = false;
   int _intervalTicksFired = 0;
 
-  // The asset lasts six seconds, including its silent tail. Convert that
+  /// Whether the cue [update] last reported was the end-of-session bell. It
+  /// has its own three-strike sound, so it cannot be mistaken for one more
+  /// interval or middle bell.
+  bool lastCueWasEnd = false;
+
+  // The end bell lasts eight seconds, including its silent tail. Convert that
   // wall-clock duration to media time so faster playback still leaves room.
   Duration _endPosition(Duration duration, double speed) {
-    final lead = Duration(microseconds: (6000000 * speed).round());
+    final lead = Duration(microseconds: (8000000 * speed).round());
     final position = duration - lead;
     return position > duration ~/ 2 ? position : duration ~/ 2;
   }
@@ -68,6 +73,7 @@ class SessionBellSchedule {
       }
       _beginning = !pattern.hasBeginning || position >= _beginningWindow;
     }
+    lastCueWasEnd = false;
     if (!_beginning && position >= beginningDelay) {
       _beginning = true;
       return true;
@@ -76,6 +82,7 @@ class SessionBellSchedule {
       _end = true;
       if (pattern.hasEnd) {
         _middle = true;
+        lastCueWasEnd = true;
         return true;
       }
     }

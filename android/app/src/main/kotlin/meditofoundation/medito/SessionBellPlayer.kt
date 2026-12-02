@@ -14,7 +14,22 @@ import androidx.media3.exoplayer.ExoPlayer
 
 /** Native scheduling continues with the screen locked, without a Dart timer. */
 internal class SessionBellPlayer(context: Context, private val primary: Player) : Player.Listener {
-    companion object { const val URI = "medito://session-bells" }
+    companion object {
+        const val URI = "medito://session-bells"
+        private const val ASSETS = "asset:///flutter_assets/assets/audio"
+        private const val BELL = "$ASSETS/session_bell_v3.wav"
+        // The same bowl struck slightly differently. Each bell uses a different
+        // one from the bell before, so repeated bells do not sound like one
+        // recording.
+        private val STRIKES = listOf(
+            BELL,
+            "$ASSETS/session_bell_v3_b.wav",
+            "$ASSETS/session_bell_v3_c.wav",
+            "$ASSETS/session_bell_v3_d.wav",
+        )
+        // Three strikes, for the end of the session only.
+        private const val END_BELL = "$ASSETS/session_bell_end_v1.wav"
+    }
     private val handler = Handler(Looper.getMainLooper())
     private val schedule = SessionBellSchedule()
     private val bell = ExoPlayer.Builder(context).build().apply {
@@ -33,6 +48,8 @@ internal class SessionBellPlayer(context: Context, private val primary: Player) 
         })
     }
     private var enabled = false
+    private var loaded: String? = null
+    private var lastStrike: String? = null
 
     // A cue has fired and its bell has not finished sounding. The schedule
     // consumes a cue as it reports it, so a bell paused before it made any
@@ -55,7 +72,8 @@ internal class SessionBellPlayer(context: Context, private val primary: Player) 
         enabled = true
         schedule.reset()
         bell.volume = volume
-        bell.setMediaItem(MediaItem.fromUri("asset:///flutter_assets/assets/audio/session_bell_v2.wav"))
+        bell.setMediaItem(MediaItem.fromUri(BELL))
+        loaded = BELL
         bell.prepare()
         handler.post(tick)
     }
@@ -75,9 +93,20 @@ internal class SessionBellPlayer(context: Context, private val primary: Player) 
         bell.pause()
     }
 
-    private fun ring() {
+    // The first bell is the one already loaded, so it starts without a wait.
+    private fun nextStrike(): String =
+        (lastStrike?.let { last -> (STRIKES - last).random() } ?: BELL).also { lastStrike = it }
+
+    private fun ring(end: Boolean) {
         ringing = true
-        bell.seekTo(0)
+        val uri = if (end) END_BELL else nextStrike()
+        if (uri != loaded) {
+            // Setting the item also returns the player to its start.
+            bell.setMediaItem(MediaItem.fromUri(uri))
+            loaded = uri
+        } else {
+            bell.seekTo(0)
+        }
         if (bell.playbackState == Player.STATE_IDLE) bell.prepare()
         bell.play()
     }
@@ -90,7 +119,7 @@ internal class SessionBellPlayer(context: Context, private val primary: Player) 
             return
         }
         if (!primary.isPlaying) { bell.pause(); return }
-        if (schedule.update(primary.currentPosition, primary.duration, primary.playbackParameters.speed.toDouble())) ring()
+        if (schedule.update(primary.currentPosition, primary.duration, primary.playbackParameters.speed.toDouble())) ring(schedule.lastCueWasEnd)
         else if (ringing && !bell.playWhenReady) {
             if (bell.playbackState == Player.STATE_IDLE) bell.prepare()
             bell.play()

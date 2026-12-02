@@ -39,7 +39,9 @@ void main() {
     when(() => primary.playing).thenAnswer((_) => playing);
     when(() => primary.processingState).thenAnswer((_) => processing);
     when(() => primary.duration).thenReturn(const Duration(minutes: 10));
-    when(() => bell.setAsset(kSessionBellAsset))
+    when(() => bell.setAsset(any()))
+        .thenAnswer((_) async => const Duration(seconds: 6));
+    when(() => bell.setAsset(kSessionBellEndAsset))
         .thenAnswer((_) async => const Duration(seconds: 6));
     when(() => bell.setVolume(any())).thenAnswer((_) async {});
     when(() => bell.seek(Duration.zero)).thenAnswer((_) async {});
@@ -113,15 +115,67 @@ void main() {
     positions.add(position);
     await flush();
     verify(() => bell.play()).called(1);
-    position = const Duration(seconds: 594);
+    verifyNever(() => bell.setAsset(kSessionBellEndAsset));
+    position = const Duration(seconds: 592);
     positions.add(position);
     await flush();
+    // The closing bell is its own three-strike sound.
+    verify(() => bell.setAsset(kSessionBellEndAsset)).called(1);
     verify(() => bell.play()).called(1);
     position = const Duration(minutes: 10);
     processing = ProcessingState.completed;
     positions.add(position);
     await flush();
     verifyNever(() => bell.play());
+  });
+
+  test('an interval bell after the end bell goes back to one strike', () async {
+    await controller.enable(.5, intervalSeconds: 60);
+    playing = true;
+    position = const Duration(minutes: 8);
+    positions.add(position);
+    await flush();
+    clearInteractions(bell);
+    position = const Duration(seconds: 592);
+    positions.add(position);
+    await flush();
+    verify(() => bell.setAsset(kSessionBellEndAsset)).called(1);
+    // Repeated: the next minute bell must not reuse the closing sound.
+    controller.reset();
+    position = const Duration(seconds: 30);
+    positions.add(position);
+    position = const Duration(minutes: 1);
+    positions.add(position);
+    await flush();
+    final strike = verify(() => bell.setAsset(captureAny())).captured.single;
+    expect(kSessionBellAssets, contains(strike));
+    verify(() => bell.play()).called(2);
+  });
+
+  test('each bell is a different strike from the one before', () async {
+    await controller.enable(.5, intervalSeconds: 60);
+    playing = true;
+    position = const Duration(seconds: 30);
+    positions.add(position);
+    // The first bell is the strike that is already loaded.
+    position = const Duration(minutes: 1);
+    positions.add(position);
+    await flush();
+    verify(() => bell.seek(Duration.zero)).called(1);
+    clearInteractions(bell);
+    String? previous = kSessionBellAsset;
+    for (var minute = 2; minute <= 9; minute++) {
+      position = Duration(minutes: minute);
+      positions.add(position);
+      await flush();
+      // A new strike is loaded every time: never the previous one again.
+      final strike =
+          verify(() => bell.setAsset(captureAny())).captured.single as String;
+      expect(kSessionBellAssets, contains(strike));
+      expect(strike, isNot(previous));
+      previous = strike;
+    }
+    verify(() => bell.play()).called(8);
   });
 
   test('preloading while paused keeps the opening cue ready', () async {
@@ -145,7 +199,7 @@ void main() {
     positions.add(position);
     await flush();
     verifyNever(() => bell.play());
-    position = const Duration(seconds: 594);
+    position = const Duration(seconds: 592);
     positions.add(position);
     await flush();
     verify(() => bell.play()).called(1);
