@@ -49,7 +49,6 @@ void main() {
         SharedPreferences.setMockInitialValues({
           SharedPreferenceConstants.userId: 'test-user',
           SharedPreferenceConstants.analyticsFirebaseEnabled: false,
-          SharedPreferenceConstants.analyticsMetaEnabled: false,
         });
         final prefs = await SharedPreferences.getInstance();
         var navigated = false;

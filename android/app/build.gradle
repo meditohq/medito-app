@@ -38,33 +38,6 @@ if (keystorePropertiesFile.exists()) {
     throw new FileNotFoundException("keystore.properties file not found. Please create it from keystore.properties.example")
 }
 
-def facebookAppId = System.getenv('FACEBOOK_APP_ID') ?: ''
-def facebookClientToken = System.getenv('FACEBOOK_CLIENT_TOKEN') ?: ''
-
-def envJsonFile = rootProject.file("../.prod.json")
-if (!envJsonFile.exists()) {
-    envJsonFile = rootProject.file("../.staging.json")
-}
-if (envJsonFile.exists()) {
-    try {
-        def jsonText = envJsonFile.text
-        if (!facebookAppId) {
-            def appIdMatch = jsonText =~ /"FACEBOOK_APP_ID"\s*:\s*"([^"]+)"/
-            if (appIdMatch) {
-                facebookAppId = appIdMatch[0][1]
-            }
-        }
-        if (!facebookClientToken) {
-            def tokenMatch = jsonText =~ /"FACEBOOK_CLIENT_TOKEN"\s*:\s*"([^"]+)"/
-            if (tokenMatch) {
-                facebookClientToken = tokenMatch[0][1]
-            }
-        }
-    } catch (Exception e) {
-        println "Warning: Could not parse environment JSON file: ${e.message}"
-    }
-}
-
 android {
     namespace "meditofoundation.medito"
     compileSdkVersion 36
@@ -112,8 +85,6 @@ android {
             scheme: "https"
         ]
         
-        resValue "string", "facebook_app_id", facebookAppId
-        resValue "string", "facebook_client_token", facebookClientToken
         resValue "string", "app_name_override", "Medito"
     }
 
@@ -223,7 +194,6 @@ dependencies {
     // Opens Medito's Play Store page on the watch (WatchPresence.kt).
     implementation 'androidx.wear:wear-remote-interactions:1.1.0'
 
-    // Play install referrer (InstallReferrer.kt). Already pulled in by the
-    // Facebook SDK; declared because we call it directly.
+    // Play install referrer (InstallReferrer.kt).
     implementation "com.android.installreferrer:installreferrer:2.2"
 }

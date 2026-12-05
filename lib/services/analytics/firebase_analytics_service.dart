@@ -13,7 +13,6 @@ import 'package:app_tracking_transparency/app_tracking_transparency.dart';
 import 'package:medito/services/app_tracking_transparency_service.dart';
 import 'package:medito/constants/strings/analytics_event_constants.dart';
 import 'package:medito/constants/strings/shared_preference_constants.dart';
-import 'package:medito/services/analytics/meta_sdk_service.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 // Lightweight stand-in so unit tests don't depend on firebase_core.
@@ -463,8 +462,7 @@ class FirebaseAnalyticsService {
     }
   }
 
-  /// Log a paywall-dismissed-without-payment event to Firebase + Meta.
-  /// Each underlying [logEvent] gates on its own user opt-out preference.
+  /// Log a paywall-dismissed-without-payment event to Firebase Analytics.
   Future<void> logPaywallDismissedNoPayment({
     String? paywallId,
     String? userId,
@@ -481,10 +479,7 @@ class FirebaseAnalyticsService {
       AnalyticsEventConstants.paramExperimentId: experimentId ?? 'unknown',
       AnalyticsEventConstants.paramExperimentName: experimentId ?? 'unknown',
     };
-    await Future.wait([
-      logEvent(name: event, parameters: params),
-      MetaSdkService.instance.logEvent(event, params),
-    ]);
+    await logEvent(name: event, parameters: params);
   }
 
   /// Log an event to Firebase Analytics
@@ -739,11 +734,6 @@ class FirebaseAnalyticsService {
     }
   }
 
-  /// Apply stored UTM parameters from SharedPreferences to Firebase Analytics user properties
-  /// This should be called after user initialization to ensure UTM parameters from
-  /// deep links (e.g., from Apple Ads) are properly attributed to the user
-  /// Note: UTM parameters are kept in storage so they can be used by other analytics
-  /// services (e.g., Meta) for attribution on subsequent events like donations
   /// Re-asserts `experience_level` from prefs. It is only set during onboarding,
   /// where [setUserProperty] is a no-op if analytics consent is withheld — so
   /// users who onboarded before granting consent never got it. Mirrors
@@ -857,6 +847,7 @@ class FirebaseAnalyticsService {
     }
   }
 
+  /// Applies stored install and deep-link UTMs to Firebase user properties.
   static Future<void> applyStoredUtmParameters() async {
     try {
       if (_runningInTest) return;

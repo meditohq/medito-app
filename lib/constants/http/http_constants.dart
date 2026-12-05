@@ -9,7 +9,7 @@ import 'package:flutter/services.dart';
 /// Enabled by building/running with `--dart-define=MOCK_MODE=true`.
 ///
 /// When true, the [HttpApiService] factory returns a [MockHttpApiService]
-/// (see lib/mock/), Firebase / Stripe / Meta SDK initialisation is skipped
+/// (see lib/mock/), Firebase / Stripe initialisation is skipped
 /// in main.dart, and various services short-circuit to no-ops. See
 /// lib/mock/README.md for the full picture.
 bool get isMockMode =>
@@ -17,7 +17,7 @@ bool get isMockMode =>
 
 /// True for builds made with `--flavor dev` (simulator/emulator and internal
 /// dev builds). These share the prod Firebase app ID and bundle ID, so any
-/// analytics they send lands in the prod GA4/Meta data; gate on this to keep
+/// analytics they send lands in the prod GA4 data; gate on this to keep
 /// them out.
 bool get isDevFlavor => appFlavor == 'dev';
 
@@ -36,8 +36,6 @@ class EnvConfig {
   final String donationBaseUrl;
   final String donationToken;
   final String paywallFormUrl;
-  final String facebookAppId;
-  final String facebookClientToken;
 
   const EnvConfig({
     required this.environment,
@@ -48,8 +46,6 @@ class EnvConfig {
     required this.donationBaseUrl,
     required this.donationToken,
     required this.paywallFormUrl,
-    required this.facebookAppId,
-    required this.facebookClientToken,
   });
 }
 
@@ -63,8 +59,6 @@ class ProdEnv extends EnvConfig {
     required super.donationBaseUrl,
     required super.donationToken,
     required super.paywallFormUrl,
-    required super.facebookAppId,
-    required super.facebookClientToken,
   });
 }
 
@@ -78,8 +72,6 @@ class StagingEnv extends EnvConfig {
     required super.donationBaseUrl,
     required super.donationToken,
     required super.paywallFormUrl,
-    required super.facebookAppId,
-    required super.facebookClientToken,
   });
 }
 
@@ -98,8 +90,6 @@ const _prodEnv = ProdEnv(
     'PAYWALL_URL',
     defaultValue: 'https://paywall.meditofoundation.org/',
   ),
-  facebookAppId: String.fromEnvironment('FACEBOOK_APP_ID'),
-  facebookClientToken: String.fromEnvironment('FACEBOOK_CLIENT_TOKEN'),
 );
 
 const _stagingEnv = StagingEnv(
@@ -114,8 +104,6 @@ const _stagingEnv = StagingEnv(
     'PAYWALL_URL',
     defaultValue: 'https://test.meditofoundation.org/',
   ),
-  facebookAppId: String.fromEnvironment('FACEBOOK_APP_ID'),
-  facebookClientToken: String.fromEnvironment('FACEBOOK_CLIENT_TOKEN'),
 );
 
 // Resolve the active env config from the loaded `.prod.json` / `.staging.json`
@@ -140,8 +128,6 @@ String get editStatsUrl => _currentEnv.editStatsUrl;
 String get donationBaseUrl => _currentEnv.donationBaseUrl;
 String get donationToken => _currentEnv.donationToken;
 String get paywallFormUrl => _currentEnv.paywallFormUrl;
-String get facebookAppId => _currentEnv.facebookAppId;
-String get facebookClientToken => _currentEnv.facebookClientToken;
 
 class HTTPConstants {
   //END POINTS

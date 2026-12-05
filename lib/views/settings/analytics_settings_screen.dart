@@ -10,20 +10,12 @@ import 'package:medito/providers/shared_preference/shared_preference_provider.da
 import 'package:medito/routes/routes.dart';
 import 'package:medito/services/analytics/crashlytics_service.dart';
 import 'package:medito/services/analytics/firebase_analytics_service.dart';
-import 'package:medito/services/analytics/meta_sdk_service.dart';
 import 'package:medito/widgets/dialogs/dialogs.dart';
 
 final _firebaseEnabledProvider = Provider<bool>((ref) {
   return ref
           .watch(sharedPreferencesProvider)
           .getBool(SharedPreferenceConstants.analyticsFirebaseEnabled) ??
-      true;
-});
-
-final _metaEnabledProvider = Provider<bool>((ref) {
-  return ref
-          .watch(sharedPreferencesProvider)
-          .getBool(SharedPreferenceConstants.analyticsMetaEnabled) ??
       true;
 });
 
@@ -90,26 +82,6 @@ class AnalyticsSettingsScreen extends ConsumerWidget {
                       await CrashlyticsService().setCollectionEnabled(value);
                       ref.invalidate(_firebaseEnabledProvider);
                       ref.invalidate(analyticsReconsentProvider);
-                    },
-                  ),
-                  _SwitchTile(
-                    label: 'Meta (Facebook) App Events',
-                    provider: _metaEnabledProvider,
-                    onConfirmDisableMessage: Platform.isIOS
-                        ? AppLocalizations.of(context)!.iosTrackingDialogContent
-                        : AppLocalizations.of(
-                            context,
-                          )!.analyticsTrackingContent,
-                    onChanged: (value) async {
-                      await ref
-                          .read(sharedPreferencesProvider)
-                          .setBool(
-                            SharedPreferenceConstants.analyticsMetaEnabled,
-                            value,
-                          );
-                      // Disable/enable the Meta SDK at runtime
-                      await MetaSdkService.instance.setEnabled(value);
-                      ref.invalidate(_metaEnabledProvider);
                     },
                   ),
                   if (Platform.isIOS) ...[
