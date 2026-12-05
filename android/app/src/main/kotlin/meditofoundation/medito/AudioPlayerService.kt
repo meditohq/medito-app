@@ -269,8 +269,8 @@ class AudioPlayerService : MediaSessionService(), Player.Listener, MeditoAudioSe
         // persisted record; if it doesn't, the replay path handles it next launch.
         CoroutineScope(Dispatchers.Main).launch {
             meditoAudioApi?.handleCompletedTrack(completionData) { result ->
-                if (result.isSuccess) {
-                    SharedPreferencesManager.clearCompletionData(this@AudioPlayerService)
+                if (result.getOrNull() == true) {
+                    SharedPreferencesManager.clearCompletionData(this@AudioPlayerService, completionData)
                 }
             }
         }

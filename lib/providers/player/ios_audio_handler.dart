@@ -8,10 +8,10 @@ import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:rxdart/rxdart.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../constants/types/type_constants.dart';
 import '../../src/audio_pigeon.g.dart';
+import '../../utils/completed_tracks_storage.dart';
 import '../../utils/stats_updater.dart';
 import '../../utils/logger.dart';
 
@@ -158,23 +158,7 @@ class IosAudioHandler extends BaseAudioHandler {
           return;
         }
 
-        _sessionCompleted.add(true);
-
-        // Playback has finished and is not repeating. Release the audio
-        // session first so iOS does not keep the app alive in the background,
-        // which otherwise drains battery for as long as the session stays
-        // active after the meditation ends. Reporting the completion runs
-        // afterwards because it does network/I/O that can be slow and must
-        // not delay session release.
-        _cancelPauseDeactivationTimer();
-        // The ambient background player loops and keeps rendering audio after
-        // the narration ends; pause it first so the shared session is idle and
-        // iOS will actually let us deactivate it (a busy session is rejected).
-        await iosBackgroundPlayer.pause();
-        await sessionBells.disable();
-        await _deactivateSession();
-
-        await _recordPlaythrough();
+        await _recordPlaythrough(terminal: true);
       }
     });
 
@@ -279,88 +263,56 @@ class IosAudioHandler extends BaseAudioHandler {
         },
       );
 
-  Future<void> _recordPlaythrough() {
-    _completedPlaythroughs++;
-    if (_completedPlaythroughs == 1) return _storeTrackCompletion();
-    return _storeRepeatPlaythrough();
-  }
-
-  Future<void> _storeRepeatPlaythrough() async {
-    try {
-      if (duration == null) return;
-      await handleRepeatPlaythrough({
-        TypeConstants.trackIdKey: trackState.id,
-        TypeConstants.titleKey: trackState.title,
-        TypeConstants.durationIdKey: duration!.inMilliseconds,
-        TypeConstants.fileIdKey: trackState.fileId,
-        TypeConstants.guideIdKey: trackState.artist ?? '',
-        TypeConstants.timestampIdKey: DateTime.now().millisecondsSinceEpoch,
-      });
-    } catch (e) {
-      AppLogger.e('IOS', 'Error recording repeat play-through: $e');
-    }
-  }
-
-  Future<void> _storeTrackCompletion() async {
-    try {
-      if (duration == null) return;
-
-      final payload = await _createTrackCompletionPayload();
-
-      // Try to update stats immediately
-      if (await _tryUpdateStats(payload)) {
-        return;
-      }
-
-      // Failed to update stats directly, store for later processing
-      await _storeForLaterProcessing(payload);
-    } catch (e) {
-      AppLogger.e(
-        'IOS',
-        'Error processing track completion in AudioHandler: $e',
-      );
-    }
-  }
-
-  /// Creates a payload map with all track completion data
-  Future<Map<String, dynamic>> _createTrackCompletionPayload() async {
-    return {
+  Future<void> _recordPlaythrough({bool terminal = false}) async {
+    final firstPlaythrough = ++_completedPlaythroughs == 1;
+    final durationMs = (duration ?? position).inMilliseconds;
+    final payload = {
       TypeConstants.trackIdKey: trackState.id,
       TypeConstants.titleKey: trackState.title,
-      TypeConstants.durationIdKey: duration?.inMilliseconds ?? 0,
+      TypeConstants.durationIdKey: durationMs,
       TypeConstants.fileIdKey: trackState.fileId,
       TypeConstants.guideIdKey: trackState.artist ?? '',
       TypeConstants.timestampIdKey: DateTime.now().millisecondsSinceEpoch,
     };
-  }
+    CompletedTracksStorage? storage;
+    String? queuedCompletion;
+    // iOS can suspend the app once the audio session is released. Save the
+    // receipt first so the next launch or resume can finish recording it.
+    if (firstPlaythrough && durationMs > 0) {
+      try {
+        storage = await CompletedTracksStorage.create();
+        queuedCompletion = await storage.addCompletedTrack(payload);
+      } catch (e) {
+        AppLogger.e('IOS', 'Could not queue completed track: $e');
+      }
+    }
 
-  /// Try to update stats directly and return success status
-  Future<bool> _tryUpdateStats(Map<String, dynamic> payload) async {
+    if (terminal) {
+      _sessionCompleted.add(true);
+      _cancelPauseDeactivationTimer();
+      try {
+        // The ambient player must stop rendering before iOS lets us release
+        // the audio session.
+        await iosBackgroundPlayer.pause();
+        await sessionBells.disable();
+      } catch (e) {
+        AppLogger.e('IOS', 'Could not stop background audio: $e');
+      }
+      await _deactivateSession();
+    }
+
+    if (durationMs <= 0) return;
     try {
-      AppLogger.d('IOS', 'Track completed: ${trackState.id}');
-      final success = await handleStats(payload);
-
-      if (success) {
-        AppLogger.d('IOS', 'Successfully updated stats from audio handler');
-        return true;
+      if (firstPlaythrough) {
+        if (await handleStats(payload) && queuedCompletion != null) {
+          await storage?.removePendingTracks([queuedCompletion]);
+        }
+      } else {
+        await handleRepeatPlaythrough(payload);
       }
     } catch (e) {
-      AppLogger.e(
-        'IOS',
-        'Error updating stats directly from audio handler: $e',
-      );
+      AppLogger.e('IOS', 'Error recording completed play-through: $e');
     }
-    return false;
-  }
-
-  /// Store track completion data for later processing
-  Future<void> _storeForLaterProcessing(Map<String, dynamic> payload) async {
-    AppLogger.d(
-      'IOS',
-      'Storing track completion for later processing: ${trackState.id}',
-    );
-    final prefs = await SharedPreferences.getInstance();
-    await storeTrackCompletion(prefs, payload);
   }
 
   @override
@@ -477,7 +429,7 @@ class IosAudioHandler extends BaseAudioHandler {
         AudioSource.uri(Uri.parse(request.remoteUrl)),
       );
     } else {
-      await _player.setAsset(downloadPath);
+      await _player.setFilePath(downloadPath);
     }
 
     await setCustomRepeatMode(_currentRepeatMode);

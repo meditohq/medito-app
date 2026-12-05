@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:medito/constants/strings/shared_preference_constants.dart';
 import 'package:medito/constants/types/type_constants.dart';
 import 'package:medito/models/local_all_stats.dart';
 import 'package:medito/models/local_audio_completed.dart';
 import 'package:medito/utils/audio_completion_tracker.dart';
+import 'package:medito/utils/completed_tracks_storage.dart';
 import 'package:medito/utils/stats_manager.dart';
 import 'package:medito/utils/stats_updater.dart';
 import 'package:mockito/mockito.dart';
@@ -168,7 +172,9 @@ void main() {
         TypeConstants.titleKey: 'Replayed',
       };
 
-      await handleStats(payload, statsManager: statsManager);
+      final recording = handleStats(payload, statsManager: statsManager);
+      expect(handleStats(payload, statsManager: statsManager), same(recording));
+      expect(await recording, isTrue);
       var stats = await statsManager.localAllStats;
       expect(stats.totalTracksCompleted, 1);
 
@@ -181,6 +187,56 @@ void main() {
       expect(stats.audioCompleted, hasLength(1));
       expect(stats.totalTracksCompleted, 1);
       expect(stats.totalTimeListened, durationMs);
+    });
+
+    test('a completed session is saved while the upload is stalled', () async {
+      final upload = Completer<void>();
+      final uploadStarted = Completer<void>();
+      when(mockStatsService.postStats(any)).thenAnswer((_) {
+        uploadStarted.complete();
+        return upload.future;
+      });
+      statsManager.setStatsForTesting(LocalAllStats.empty());
+      final payload = {
+        TypeConstants.trackIdKey: 'downloaded-track',
+        TypeConstants.durationIdKey: durationMs,
+        TypeConstants.fileIdKey: 'downloaded-file',
+        TypeConstants.timestampIdKey: completedAt.millisecondsSinceEpoch,
+      };
+
+      final completion = handleStats(payload, statsManager: statsManager);
+      try {
+        await uploadStarted.future;
+        expect(await completion.timeout(const Duration(seconds: 2)), isTrue);
+        final prefs = await SharedPreferences.getInstance();
+        final stored = prefs.getString(
+          SharedPreferenceConstants.localAllStatsKey,
+        );
+        expect(stored, contains('downloaded-track'));
+        final stats = await statsManager.readLocalStats();
+        expect(stats.totalTracksCompleted, 1);
+        expect(stats.totalTimeListened, durationMs);
+        expect(stats.streakCurrent, 1);
+      } finally {
+        upload.completeError(Exception('offline'));
+        await statsManager.flushPendingPost().catchError((Object _) {});
+      }
+    });
+
+    test('acknowledging a replay keeps newer queued completions', () async {
+      final storage = await CompletedTracksStorage.create();
+      final first = await storage.addCompletedTrack({
+        TypeConstants.trackIdKey: 'first',
+      });
+      final replayBatch = storage.getPendingTracks();
+      expect(replayBatch, [first]);
+      final next = await storage.addCompletedTrack({
+        TypeConstants.trackIdKey: 'next',
+      });
+
+      await storage.removePendingTracks(replayBatch);
+
+      expect(storage.getPendingTracks(), [next]);
     });
 
     test(

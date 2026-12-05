@@ -47,6 +47,7 @@ class StatsManager {
   DateTime? _testDate;
   DateTime? _lastSyncedAt;
   bool _dirty = false;
+  Future<void>? _pendingPost;
   Duration _dayBoundaryOffset = Duration.zero;
 
   // Bumped by clearAllStats. A sync that was already fetching when the stats
@@ -560,7 +561,7 @@ class StatsManager {
         fromDisk.totalTracksCompleted == 0 &&
         (fromDisk.audioCompleted?.isEmpty ?? true);
     if (!diskIsEmpty) {
-      _allStats = fromDisk;
+      _allStats ??= fromDisk;
       return;
     }
     await sync();
@@ -609,15 +610,11 @@ class StatsManager {
       await _saveLocalAllStatsToSharedPrefs();
       // The session is saved on disk but may not be on the server: the local
       // write runs before the POST, and a failed POST leaves the history
-      // dirty. This replay is a second chance to push it. Without the flush,
-      // returning false tells the platform the work is done and it clears its
-      // payload, so the server never gets the session. A flush that still
-      // fails throws, and handleStats keeps the payload pending.
+      // dirty. This replay is a second chance to push it. Batched callers
+      // flush after publishing the local result.
       if (_needsServerFlush(audioCompleted)) {
-        await _statsService.postStats(_allStats!);
-        _lastSyncedAt = _getCurrentDate();
-        await _saveLastSyncedAt();
-        _dirty = false;
+        _dirty = true;
+        if (!skipPost) await flushPendingPost();
       }
       AppLogger.d(
         'STATS_MANAGER',
@@ -724,12 +721,20 @@ class StatsManager {
 
   /// Posts the current stats once, after a batch of [addAudioCompleted] calls
   /// made with `skipPost: true`. No-op if there's nothing to flush.
-  Future<void> flushPendingPost() async {
-    if (!_dirty || _allStats == null) return;
-    await _statsService.postStats(_allStats!);
-    _lastSyncedAt = _getCurrentDate();
-    await _saveLastSyncedAt();
-    _dirty = false;
+  Future<void> flushPendingPost() => _pendingPost ??= _flushPendingPost()
+      .whenComplete(() => _pendingPost = null);
+
+  Future<void> _flushPendingPost() async {
+    final generation = _clearGeneration;
+    while (_dirty && _allStats != null && generation == _clearGeneration) {
+      final snapshot = _allStats!;
+      await _statsService.postStats(snapshot);
+      if (generation != _clearGeneration) return;
+      if (!identical(snapshot, _allStats)) continue;
+      _lastSyncedAt = _getCurrentDate();
+      _dirty = false;
+      await _saveLastSyncedAt();
+    }
   }
 
   /// Replaces the current stats with the given snapshot, recalculates
