@@ -1,6 +1,10 @@
 Unreleased
 -
 
+2612.5.0
+- The end-of-session bell now rings three times so it’s easier to tell when your session is over.
+- Long Home shortcut labels fit better on small screens.
+
 2611.26.0
 - Bug fixes and improvements
 

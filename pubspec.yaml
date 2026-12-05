@@ -15,7 +15,7 @@ publish_to: none
 # Just build Android APK (used by the script above):
 # ./build_apk.sh
 
-version: 2611.26.0+302497
+version: 2612.5.0+302498
 
 environment:
   sdk: "^3.14.0"
