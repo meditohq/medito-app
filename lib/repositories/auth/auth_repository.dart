@@ -816,7 +816,10 @@ class AuthRepositoryImpl extends AuthRepository {
         StackTrace.current,
         reason: 'AuthRepo: Error signing in anonymously',
       );
-      // Don't rethrow, this should not crash the app
+      // Rethrow: swallowing this sent the splash into services init without a
+      // session, so the offline fallback blamed 'unauthorized' at fetch_user
+      // instead of the sign-in failure that actually happened.
+      rethrow;
     }
   }
 
