@@ -199,33 +199,38 @@ Future<void> _rescheduleRemindersAfterHistoryChange(
   }
 }
 
-// Completions already recorded by this engine, keyed by track + timestamp.
-// Android persists each completion natively and replays it on resume, so a
-// replay can race the live callback for the same session and record it (stats
-// and the audio_session_completed event) twice. Dropped again on failure so a
-// retry of a genuinely failed completion still goes through. This set only
-// covers one process: after a restart the same replay is caught by the
-// durable history in [StatsManager.addAudioCompleted].
-final Set<String> _recordedCompletions = {};
+// Live callbacks and replays for the same session share the result, so neither
+// can acknowledge delivery before the write completes. After a restart,
+// StatsManager deduplicates against the persisted history.
+final _completionWrites = <String, Future<bool>>{};
 
 /// Test seam: lets a test simulate the empty guard of a new process, which is
 /// what makes a platform replay reach the stats manager again.
 @visibleForTesting
-void clearRecordedCompletionsForTesting() => _recordedCompletions.clear();
+void clearRecordedCompletionsForTesting() => _completionWrites.clear();
 
 Future<bool> handleStats(
   Map<String, dynamic> payload, {
   StatsManager? statsManager, // For testing
-}) async {
+}) {
   final completionKey =
       '${payload[TypeConstants.trackIdKey]}@${payload[TypeConstants.timestampIdKey]}';
-  if (!_recordedCompletions.add(completionKey)) {
-    AppLogger.d('STATS', 'Duplicate completion $completionKey ignored');
-    return true;
-  }
-  try {
-    statsManager ??= StatsManager()..initialize();
+  return _completionWrites.putIfAbsent(
+    completionKey,
+    () => _recordCompletion(payload, statsManager ?? StatsManager()).then((
+      success,
+    ) {
+      if (!success) _completionWrites.remove(completionKey);
+      return success;
+    }),
+  );
+}
 
+Future<bool> _recordCompletion(
+  Map<String, dynamic> payload,
+  StatsManager statsManager,
+) async {
+  try {
     var newAudioCompleted = LocalAudioCompleted(
       id: payload[TypeConstants.trackIdKey],
       timestamp: payload[TypeConstants.timestampIdKey],
@@ -236,6 +241,15 @@ Future<bool> handleStats(
     final recordedHere = await statsManager.addAudioCompleted(
       newAudioCompleted,
       duration,
+      skipPost: true,
+    );
+
+    // Recorded sessions should appear even while a server request is stalled.
+    await _refreshStatsAndUpNext();
+    unawaited(
+      statsManager.flushPendingPost().catchError((Object error) {
+        AppLogger.w('STATS', 'Completed session upload deferred: $error');
+      }),
     );
 
     // Log Firebase analytics event for audio session completion. A replayed
@@ -284,9 +298,6 @@ Future<bool> handleStats(
       fileId: payload[TypeConstants.fileIdKey] as String?,
     );
 
-    // Refresh stats from local; upNextProvider rebuilds reactively.
-    await _refreshStatsAndUpNext();
-
     // After the refresh, so an end screen rebuilt from this completion (the
     // app was killed before it could show) animates to the new stats.
     try {
@@ -329,7 +340,6 @@ Future<bool> handleStats(
 
     return true;
   } catch (e) {
-    _recordedCompletions.remove(completionKey);
     AppLogger.e('STATS', 'Failed to update stats', e);
     return false;
   }
@@ -409,7 +419,7 @@ Future<int> processPendingCompletedTracks([SharedPreferences? prefs]) async {
     }
 
     int successCount = 0;
-    List<String> failedTracks = [];
+    final processed = <String>[];
 
     // Process each pending track
     for (var trackJson in pendingTracksJson) {
@@ -421,17 +431,14 @@ Future<int> processPendingCompletedTracks([SharedPreferences? prefs]) async {
         final success = await handleStats(payload);
         if (success) {
           successCount++;
-        } else {
-          failedTracks.add(trackJson);
+          processed.add(trackJson);
         }
       } catch (e) {
-        failedTracks.add(trackJson);
         AppLogger.e('STATS', 'Error processing track', e);
       }
     }
 
-    // Update storage with the tracks that failed to process
-    await storage.updatePendingTracks(failedTracks);
+    await storage.removePendingTracks(processed);
 
     return successCount;
   } catch (e) {
@@ -440,16 +447,6 @@ Future<int> processPendingCompletedTracks([SharedPreferences? prefs]) async {
   } finally {
     _isProcessingPendingTracks = false;
   }
-}
-
-/// Store a track completion payload for later processing.
-/// This is typically called when immediate stats processing fails.
-Future<void> storeTrackCompletion(
-  SharedPreferences prefs,
-  Map<String, dynamic> payload,
-) async {
-  final storage = CompletedTracksStorage(prefs);
-  await storage.addCompletedTrack(payload);
 }
 
 /// Reschedules the Daily reminder series after a session recorded elsewhere

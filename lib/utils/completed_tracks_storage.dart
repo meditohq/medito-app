@@ -20,20 +20,15 @@ class CompletedTracksStorage {
   }
 
   /// Add a new completed track payload to storage
-  Future<void> addCompletedTrack(Map<String, dynamic> payload) async {
-    try {
-      final currentList = _prefs.getStringList(completedTracksKey) ?? [];
-      currentList.add(jsonEncode(payload));
-
-      await _prefs.setStringList(completedTracksKey, currentList);
-      final trackId = payload[TypeConstants.trackIdKey];
-      AppLogger.d(
-        'STORAGE',
-        'Stored track completion for later processing: $trackId',
-      );
-    } catch (e) {
-      AppLogger.e('STORAGE', 'Error storing completed track', e);
+  Future<String> addCompletedTrack(Map<String, dynamic> payload) async {
+    final encoded = jsonEncode(payload);
+    final pending = getPendingTracks()..add(encoded);
+    if (!await _prefs.setStringList(completedTracksKey, pending)) {
+      throw StateError('Could not persist pending track completion');
     }
+    final trackId = payload[TypeConstants.trackIdKey];
+    AppLogger.d('STORAGE', 'Queued track completion: $trackId');
+    return encoded;
   }
 
   /// Get all pending completed tracks
@@ -41,9 +36,12 @@ class CompletedTracksStorage {
     return _prefs.getStringList(completedTracksKey) ?? [];
   }
 
-  /// Update the list of pending tracks (typically to remove processed ones)
-  Future<void> updatePendingTracks(List<String> tracks) async {
-    await _prefs.setStringList(completedTracksKey, tracks);
+  /// Remove acknowledged tracks while retaining completions queued during a replay.
+  Future<void> removePendingTracks(List<String> processed) async {
+    if (processed.isEmpty) return;
+    final pending = getPendingTracks();
+    pending.removeWhere(processed.contains);
+    await _prefs.setStringList(completedTracksKey, pending);
   }
 
   /// Returns whether there are any pending tracks

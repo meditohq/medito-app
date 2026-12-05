@@ -17,6 +17,7 @@ object SharedPreferencesManager {
     private const val KEY_PENDING_REPEATS = "pendingRepeatPlaythroughs"
     private const val TAG = "SharedPreferencesManager"
 
+    @Synchronized
     fun saveCompletionData(context: Context, completionData: CompletionData): Boolean {
         return try {
             val jsonData = JSONObject().apply {
@@ -66,7 +67,13 @@ object SharedPreferencesManager {
         }
     }
 
-    fun clearCompletionData(context: Context) {
+    @Synchronized
+    fun clearCompletionData(context: Context, acknowledged: CompletionData) {
+        val pending = getCompletionData(context) ?: return
+        if (pending.trackId != acknowledged.trackId ||
+            pending.fileId != acknowledged.fileId ||
+            pending.timestamp != acknowledged.timestamp
+        ) return
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .remove(KEY_LAST_COMPLETED_TRACK)
