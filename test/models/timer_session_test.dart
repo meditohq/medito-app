@@ -44,6 +44,25 @@ void main() {
       expect(stopwatch.fileId, 'timer-stopwatch-0');
       expect(stopwatch.trackId, timerSessionId(kStopwatchMaxDuration));
     });
+
+    test('Android timer requests carry the full native timeline duration', () {
+      final timer = timerPlaybackRequest(
+        mode: TimerMode.countdown,
+        duration: const Duration(minutes: 5),
+        filePath: null,
+        title: 'Timer',
+      );
+      final stopwatch = timerPlaybackRequest(
+        mode: TimerMode.stopwatch,
+        duration: kStopwatchMaxDuration,
+        filePath: null,
+        title: 'Stopwatch',
+      );
+
+      expect(timer.remoteUrl, 'medito://timer/300000');
+      expect(stopwatch.remoteUrl, 'medito://timer/18000000');
+      expect(stopwatch.fileId, 'timer-stopwatch-0');
+    });
   });
 
   group('timer sessions in stats', () {

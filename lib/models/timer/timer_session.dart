@@ -17,9 +17,7 @@ const kTimerSessionIdPrefix = 'timer-';
 /// Shortest timer session worth recording when the user ends it early.
 const kMinRecordedTimerSession = Duration(minutes: 1);
 
-/// A stopwatch has to be played as a finite file, so it runs this long before
-/// finishing by itself. Far beyond any real sit (60-minute timers are already
-/// abandoned 45% of the time), and the file is sparse so the length is free.
+/// Maximum length of the player's stopwatch timeline.
 const kStopwatchMaxDuration = Duration(hours: 5);
 
 /// Countdown lengths offered as one-tap chips, ordered as shown. These are the
@@ -59,13 +57,12 @@ extension TimerPlaybackRequest on PlaybackRequest {
       : TimerMode.countdown;
 }
 
-/// Builds the request the regular player plays for a timer: the silent file
-/// at [filePath] carries the session, bells and any background sound play on
-/// top of it as for a track.
+/// Builds a timer request for the regular player. Android uses a native
+/// timeline. Platforms that play a silent file pass its [filePath].
 PlaybackRequest timerPlaybackRequest({
   required TimerMode mode,
   required Duration duration,
-  required String filePath,
+  required String? filePath,
   required String title,
   String? coverUrl,
 }) {
@@ -78,7 +75,9 @@ PlaybackRequest timerPlaybackRequest({
     title: title,
     description: '',
     coverUrl: coverUrl ?? '',
-    remoteUrl: Uri.file(filePath).toString(),
+    remoteUrl: filePath == null
+        ? 'medito://timer/${duration.inMilliseconds}'
+        : Uri.file(filePath).toString(),
     duration: duration.inMilliseconds,
     hasBackgroundSound: true,
   );

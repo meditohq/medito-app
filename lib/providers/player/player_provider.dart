@@ -88,7 +88,7 @@ class PlayerProvider extends Notifier<PlaybackRequest?> {
       '_playTrack called for track: ${request.trackId}, file: ${request.fileId}',
     );
 
-    // A timer's silent file is generated locally and is never a download.
+    // Timer playback sources are local and don't go through the downloader.
     final downloadPath = request.isTimer
         ? null
         : await ref
