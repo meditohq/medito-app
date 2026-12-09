@@ -35,6 +35,14 @@ class IosAudioHandler extends BaseAudioHandler {
   static const _pauseGracePeriod = Duration(minutes: 3);
   Timer? _pauseDeactivationTimer;
 
+  /// Counts [play] calls. Releasing the audio session is asynchronous (the
+  /// players have to stop first), so a release requested by a session that has
+  /// ended can land after the next one has started. That would leave audio
+  /// playing on an inactive session, which iOS only allows in the foreground:
+  /// it stops as soon as the screen locks or the app is backgrounded. A
+  /// release therefore only runs if no [play] has happened since it was asked.
+  int _activation = 0;
+
   IosAudioHandler();
 
   Future<void> ensureInitialized() async {
@@ -159,6 +167,7 @@ class IosAudioHandler extends BaseAudioHandler {
         }
 
         _sessionCompleted.add(true);
+        final activation = _activation;
 
         // Playback has finished and is not repeating. Release the audio
         // session first so iOS does not keep the app alive in the background,
@@ -172,7 +181,7 @@ class IosAudioHandler extends BaseAudioHandler {
         // iOS will actually let us deactivate it (a busy session is rejected).
         await iosBackgroundPlayer.pause();
         await sessionBells.disable();
-        await _deactivateSession();
+        await _deactivateSession(activation);
 
         await _recordPlaythrough();
       }
@@ -393,6 +402,7 @@ class IosAudioHandler extends BaseAudioHandler {
   @override
   Future<void> play() async {
     _cancelPauseDeactivationTimer();
+    _activation++;
 
     final session = await AudioSession.instance;
     await session.setActive(true);
@@ -414,6 +424,7 @@ class IosAudioHandler extends BaseAudioHandler {
 
   @override
   Future<void> stop() async {
+    final activation = _activation;
     _cancelPauseDeactivationTimer();
     await sessionBells.disable();
     // Await the players so their audio I/O has actually stopped before we
@@ -421,7 +432,7 @@ class IosAudioHandler extends BaseAudioHandler {
     await _player.stop();
     await iosBackgroundPlayer.pause();
     unawaited(super.stop());
-    await _deactivateSession();
+    await _deactivateSession(activation);
   }
 
   /// Schedules release of the audio session after [_pauseGracePeriod] if the
@@ -429,9 +440,10 @@ class IosAudioHandler extends BaseAudioHandler {
   /// background-audio state indefinitely.
   void _schedulePauseDeactivation() {
     _pauseDeactivationTimer?.cancel();
+    final activation = _activation;
     _pauseDeactivationTimer = Timer(_pauseGracePeriod, () {
       if (!_player.playing) {
-        unawaited(_deactivateSession());
+        unawaited(_deactivateSession(activation));
       }
     });
   }
@@ -447,9 +459,16 @@ class IosAudioHandler extends BaseAudioHandler {
   /// running in the background, draining the battery. The
   /// `notifyOthersOnDeactivation` option lets other apps (e.g. music) resume
   /// once we release the session.
-  Future<void> _deactivateSession() async {
+  ///
+  /// [activation] is the value of [_activation] when the release was asked
+  /// for; a newer one means playback has started again, so the session stays.
+  Future<void> _deactivateSession(int activation) async {
     try {
       final session = await AudioSession.instance;
+      if (activation != _activation) {
+        AppLogger.d('IOS', 'Skipping audio session release: playback resumed');
+        return;
+      }
       await session.setActive(
         false,
         avAudioSessionSetActiveOptions:
