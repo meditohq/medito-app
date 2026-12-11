@@ -9,7 +9,6 @@ import 'package:medito/utils/logger.dart';
 import 'package:medito/widgets/snackbar_widget.dart';
 import 'package:medito/views/donation/donation_success_sheet.dart';
 import 'package:medito/services/analytics/firebase_analytics_service.dart';
-import 'package:medito/services/analytics/meta_sdk_service.dart';
 import 'package:medito/constants/strings/analytics_event_constants.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -307,14 +306,6 @@ class PaymentUIController extends _$PaymentUIController {
           },
         );
 
-        // Meta donation events (all revenue in cents)
-        MetaSdkService.instance.logDonationEvents(
-          revenueCents: amount,
-          currency: currency,
-          frequency: frequency,
-          variantId: variantId,
-        );
-
         // Record donation success for snooze tracking (fire-and-forget)
         ref
             .read(donationSnoozeProvider.notifier)
@@ -373,12 +364,6 @@ class PaymentUIController extends _$PaymentUIController {
           parameters: eventParams,
         );
 
-        // Meta Analytics
-        MetaSdkService.instance.logEvent(
-          AnalyticsEventConstants.paymentFailed,
-          eventParams,
-        );
-
         _showErrorSnackbar(
           context,
           PaymentError(
@@ -408,12 +393,6 @@ class PaymentUIController extends _$PaymentUIController {
         FirebaseAnalyticsService().logEvent(
           name: AnalyticsEventConstants.paymentCancelled,
           parameters: eventParams,
-        );
-
-        // Meta Analytics
-        MetaSdkService.instance.logEvent(
-          AnalyticsEventConstants.paymentCancelled,
-          eventParams,
         );
 
         _showInfoSnackbar(
