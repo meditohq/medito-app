@@ -9,6 +9,7 @@ import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.PermissionController
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.MindfulnessSessionRecord
+import androidx.health.connect.client.records.metadata.Device
 import androidx.health.connect.client.records.metadata.Metadata
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -17,7 +18,7 @@ import kotlinx.coroutines.launch
 import meditofoundation.medito.pigeon.HealthConnectStatus
 import meditofoundation.medito.pigeon.MeditoHealthConnectManager
 import java.time.Instant
-import java.time.ZoneOffset
+import java.time.ZoneId
 
 class HealthConnectBridge(
     private val context: Context,
@@ -108,24 +109,12 @@ class HealthConnectBridge(
         val client = clientOrNull() ?: return callback(Result.success(false))
         scope.launch(Dispatchers.IO) {
             try {
-                val device = androidx.health.connect.client.records.metadata
-                    .Device(type = androidx.health.connect.client.records.metadata.Device.TYPE_PHONE)
-                val record = MindfulnessSessionRecord(
-                    startTime = Instant.ofEpochMilli(startEpochMs),
-                    startZoneOffset = ZoneOffset.UTC,
-                    endTime = Instant.ofEpochMilli(endEpochMs),
-                    endZoneOffset = ZoneOffset.UTC,
-                    mindfulnessSessionType = MindfulnessSessionRecord
-                        .MINDFULNESS_SESSION_TYPE_MEDITATION,
-                    title = title?.takeIf { it.isNotBlank() } ?: "Medito",
-                    notes = notes?.takeIf { it.isNotBlank() },
-                    // A clientRecordId makes re-syncing the same session
-                    // update the existing record instead of duplicating it.
-                    metadata = if (clientRecordId.isNullOrBlank()) {
-                        Metadata.autoRecorded(device = device)
-                    } else {
-                        Metadata.autoRecorded(device = device, clientRecordId = clientRecordId)
-                    },
+                val record = buildMindfulnessSessionRecord(
+                    startEpochMs = startEpochMs,
+                    endEpochMs = endEpochMs,
+                    title = title,
+                    notes = notes,
+                    clientRecordId = clientRecordId,
                 )
                 client.insertRecords(listOf(record))
                 callback(Result.success(true))
@@ -157,4 +146,34 @@ class HealthConnectBridge(
             context.startActivity(webIntent)
         }
     }
+}
+
+internal fun buildMindfulnessSessionRecord(
+    startEpochMs: Long,
+    endEpochMs: Long,
+    title: String?,
+    notes: String?,
+    clientRecordId: String?,
+    zoneId: ZoneId = ZoneId.systemDefault(),
+): MindfulnessSessionRecord {
+    val start = Instant.ofEpochMilli(startEpochMs)
+    val end = Instant.ofEpochMilli(endEpochMs)
+    val rules = zoneId.rules
+    val device = Device(type = Device.TYPE_PHONE)
+
+    return MindfulnessSessionRecord(
+        startTime = start,
+        // Resolve each endpoint: the offset can change during a session.
+        startZoneOffset = rules.getOffset(start),
+        endTime = end,
+        endZoneOffset = rules.getOffset(end),
+        mindfulnessSessionType = MindfulnessSessionRecord.MINDFULNESS_SESSION_TYPE_MEDITATION,
+        title = title?.takeIf { it.isNotBlank() } ?: "Medito",
+        notes = notes?.takeIf { it.isNotBlank() },
+        metadata = if (clientRecordId.isNullOrBlank()) {
+            Metadata.autoRecorded(device = device)
+        } else {
+            Metadata.autoRecorded(device = device, clientRecordId = clientRecordId)
+        },
+    )
 }
