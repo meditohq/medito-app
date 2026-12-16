@@ -87,9 +87,7 @@ jobs:
             "DONATION_BASE_URL": "https://example.invalid/",
             "DONATION_TOKEN": "test",
             "STRIPE_TEST_PUBLISHABLE_KEY": "test",
-            "STRIPE_LIVE_PUBLISHABLE_KEY": "test",
-            "FACEBOOK_APP_ID": "test",
-            "FACEBOOK_CLIENT_TOKEN": "test"
+            "STRIPE_LIVE_PUBLISHABLE_KEY": "test"
           }
           JSON
 

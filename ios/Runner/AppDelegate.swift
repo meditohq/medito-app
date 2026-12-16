@@ -6,7 +6,6 @@ import Intents
 import IntentsUI
 import AppTrackingTransparency
 import AdServices
-import FBSDKCoreKit
 import WatchConnectivity
 import HealthKit
 import UserNotifications
@@ -21,12 +20,6 @@ class AppDelegate: FlutterAppDelegate {
         // Initialize Firebase
         FirebaseApp.configure()
         
-        // Initialize Facebook SDK
-        ApplicationDelegate.shared.application(
-            application,
-            didFinishLaunchingWithOptions: launchOptions
-        )
-
         // Register Flutter plugins
         GeneratedPluginRegistrant.register(with: self)
         // Background pushes can arrive before a scene connects.
@@ -107,25 +100,6 @@ class AppDelegate: FlutterAppDelegate {
 
             self?.presentAddVoiceShortcutUI(title: title, id: id, url: url)
             result(true)
-        }
-
-        // Facebook SDK channel for iOS 14+ advertiser tracking
-        let facebookChannel = FlutterMethodChannel(
-            name: "com.medito.app/facebook",
-            binaryMessenger: controller.binaryMessenger
-        )
-
-        facebookChannel.setMethodCallHandler { call, result in
-            if call.method == "setAdvertiserTrackingEnabled" {
-                if let enabled = call.arguments as? Bool {
-                    Settings.shared.isAdvertiserTrackingEnabled = enabled
-                    result(true)
-                } else {
-                    result(FlutterError(code: "INVALID_ARGUMENT", message: "Expected Bool argument", details: nil))
-                }
-            } else {
-                result(FlutterMethodNotImplemented)
-            }
         }
 
         // Apple Ads attribution token; Dart exchanges it with Apple's

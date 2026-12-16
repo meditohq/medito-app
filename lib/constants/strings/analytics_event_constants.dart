@@ -1,7 +1,7 @@
 // cursor_rule.analyticsstrings.mdc
 // Put all analytics event string constants in this file. Add a comment for each event describing the context in which it is used, so that in the future AI and maintainers can accurately translate or update them.
 
-// This file contains all analytics event string constants used for Firebase Analytics, Meta App Events, and other analytics platforms.
+// String constants for analytics events and their parameters.
 // Add a comment for each event describing the context in which it is used, so future AI and maintainers can accurately translate or update them.
 
 class AnalyticsEventConstants {
@@ -25,9 +25,6 @@ class AnalyticsEventConstants {
       'User changed the order of home screen widgets';
 
   // App lifecycle events
-  /// Event logged once when the app is first opened
-  static const String appFirstOpen = 'app_first_open';
-
   /// Event logged on a cold start, or a resume after 30+ min in the
   /// background (GA4's session timeout). Carries [paramLaunchType] and
   /// [paramNetworkType]; the baseline for network_type on session starts.
@@ -45,18 +42,6 @@ class AnalyticsEventConstants {
 
   /// Event logged when a yearly subscription donation is successfully completed
   static const String donationYearly = 'donation_yearly';
-
-  /// Event logged when a donation is initiated from the paywall (used by Meta)
-  static const String paywallDonation = 'paywall_donation';
-
-  /// Event logged for lifetime/one-time donations (used by Meta)
-  static const String oneTimeDonation = 'onetime_donation';
-
-  /// Event logged for monthly subscription donations (used by Meta)
-  static const String monthlyDonation = 'monthly_donation';
-
-  /// Event logged for yearly subscription donations (used by Meta)
-  static const String yearlyDonation = 'yearly_donation';
 
   /// Event logged when the paywall is presented to the user
   static const String paywallPresented = 'paywall_presented';
@@ -463,11 +448,8 @@ class AnalyticsEventConstants {
   /// ('timeout' or 'main_frame_error').
   static const String paramReason = 'reason';
 
-  /// Parameter name for revenue (used by Meta)
-  static const String paramRevenue = 'revenue';
-
   /// Parameter name for currency: ISO code, upper case on the GA4 donation
-  /// events (also used by Meta)
+  /// events.
   static const String paramCurrency = 'currency';
 
   /// GA4's standard monetary value, in major units (10.0 for $10). Google Ads

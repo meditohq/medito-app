@@ -22,7 +22,7 @@ against hardcoded fake data instead of the real backend.
   `MockHttpApiService` instead of the real implementation.
   `MockHttpApiService` extends `HttpApiService` and overrides the HTTP
   methods to return canned responses from `mock_data.dart`.
-- `lib/main.dart` skips Firebase / Stripe / Meta SDK initialisation when
+- `lib/main.dart` skips Firebase / Stripe initialisation when
   `isMockMode` is true.
 - Various other services (`firebase_notifications_service.dart`,
   `header_service.dart`, `firebase_analytics_service.dart`, etc.) early-out

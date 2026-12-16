@@ -377,14 +377,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.0.8"
-  facebook_app_events:
-    dependency: transitive
-    description:
-      name: facebook_app_events
-      sha256: "0e183947c222e153ab70b9d93c08da18800c73019b9455f86bf2a0bfff30d51e"
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.26.0"
   fake_async:
     dependency: transitive
     description:

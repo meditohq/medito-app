@@ -19,7 +19,6 @@ import 'package:medito/utils/receipt_email.dart';
 import 'package:medito/repositories/auth/auth_repository.dart';
 import 'package:medito/services/analytics/crashlytics_service.dart';
 import 'package:medito/services/analytics/firebase_analytics_service.dart';
-import 'package:medito/services/analytics/meta_sdk_service.dart';
 import 'package:medito/services/network/header_service.dart';
 import 'package:medito/utils/logger.dart';
 import 'package:email_validator/email_validator.dart';
@@ -403,7 +402,6 @@ class SignUpLogInFormState extends ConsumerState<SignUpLogInForm> {
           final userId = ref.read(userIdProvider);
           if (userId != null && userId.isNotEmpty) {
             await FirebaseAnalyticsService().setUserId(userId);
-            await MetaSdkService.instance.setUserId(userId);
             dev.log(
               '[SIGN_UP] User ID set for analytics: $userId',
               level: 1000,
