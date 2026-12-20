@@ -157,43 +157,17 @@ class _PersonalAudioSectionState extends ConsumerState<PersonalAudioSection> {
     BuildContext context,
     PersonalAudioEntry entry,
   ) async {
-    final l10n = AppLocalizations.of(context)!;
-    final controller = TextEditingController(text: entry.track.title);
-    try {
-      final result = await showDialog<String>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: Text(l10n.renamePersonalAudio),
-          content: TextField(
-            controller: controller,
-            autofocus: true,
-            textCapitalization: TextCapitalization.sentences,
-            decoration: InputDecoration(
-              hintText: l10n.personalAudioTitleHint,
-            ),
-            onSubmitted: (value) => Navigator.of(dialogContext).pop(value),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: Text(l10n.cancel),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(controller.text),
-              child: Text(l10n.save),
-            ),
-          ],
-        ),
-      );
-      final trimmed = result?.trim();
-      if (!mounted || trimmed == null || trimmed.isEmpty) return;
-      if (trimmed == entry.track.title) return;
-      await ref
-          .read(personalAudioProvider.notifier)
-          .renameTrack(entry.track.id, trimmed);
-    } finally {
-      controller.dispose();
-    }
+    final result = await showDialog<String>(
+      context: context,
+      builder: (_) =>
+          _RenamePersonalAudioDialog(initialTitle: entry.track.title),
+    );
+    final trimmed = result?.trim();
+    if (!mounted || trimmed == null || trimmed.isEmpty) return;
+    if (trimmed == entry.track.title) return;
+    await ref
+        .read(personalAudioProvider.notifier)
+        .renameTrack(entry.track.id, trimmed);
   }
 
   Future<void> _confirmRemoveEntry(
@@ -394,6 +368,56 @@ class _PersonalAudioRow extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _RenamePersonalAudioDialog extends StatefulWidget {
+  const _RenamePersonalAudioDialog({required this.initialTitle});
+
+  final String initialTitle;
+
+  @override
+  State<_RenamePersonalAudioDialog> createState() =>
+      _RenamePersonalAudioDialogState();
+}
+
+class _RenamePersonalAudioDialogState
+    extends State<_RenamePersonalAudioDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initialTitle,
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    return AlertDialog(
+      title: Text(l10n.renamePersonalAudio),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        textCapitalization: TextCapitalization.sentences,
+        decoration: InputDecoration(
+          hintText: l10n.personalAudioTitleHint,
+        ),
+        onSubmitted: (value) => Navigator.of(context).pop(value),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l10n.cancel),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_controller.text),
+          child: Text(l10n.save),
+        ),
+      ],
     );
   }
 }

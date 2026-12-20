@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:medito/models/personal_audio/personal_audio_track.dart';
 import 'package:medito/providers/personal_audio/personal_audio_provider.dart';
@@ -13,9 +14,28 @@ class _StubPersonalAudioNotifier extends PersonalAudioNotifier {
   _StubPersonalAudioNotifier(this.entries);
 
   final List<PersonalAudioEntry> entries;
+  String? lastRenamedId;
+  String? lastRenamedTitle;
 
   @override
   Future<List<PersonalAudioEntry>> build() async => entries;
+
+  @override
+  Future<void> renameTrack(String id, String newTitle) async {
+    lastRenamedId = id;
+    lastRenamedTitle = newTitle;
+    state = AsyncData([
+      for (final entry in entries)
+        if (entry.track.id == id)
+          PersonalAudioEntry(
+            track: entry.track.copyWith(title: newTitle),
+            filePath: entry.filePath,
+            fileExists: entry.fileExists,
+          )
+        else
+          entry,
+    ]);
+  }
 }
 
 Future<void> _settle(WidgetTester tester) async {
@@ -89,6 +109,42 @@ void main() {
     expect(find.text('Deleted File Track'), findsOneWidget);
     expect(find.text('File unavailable — tap to remove'), findsOneWidget);
   });
+
+  testWidgets(
+    'Rename dialog disposes controller safely through close transition',
+    (tester) async {
+      final entries = [
+        const PersonalAudioEntry(
+          track: PersonalAudioTrack(
+            id: 'id-1',
+            title: 'Body Scan Session',
+            fileName: 'id-1.mp3',
+            durationMs: 600000,
+            addedAtMs: 2000,
+          ),
+          filePath: '/tmp/id-1.mp3',
+          fileExists: true,
+        ),
+      ];
+
+      await tester.pumpWidget(
+        _wrap(const PersonalAudioSection(), entries: entries),
+      );
+      await _settle(tester);
+
+      await tester.tap(find.byTooltip('More options'));
+      await _settle(tester);
+      await tester.tap(find.text('Rename'));
+      await _settle(tester);
+
+      await tester.enterText(find.byType(TextField), 'Morning Body Scan');
+      await tester.tap(find.text('Save'));
+      await _settle(tester);
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Morning Body Scan'), findsOneWidget);
+    },
+  );
 
   testWidgets(
     'PlayerActionBar hides Download and keeps Background Sound & Speed for personal audio',
