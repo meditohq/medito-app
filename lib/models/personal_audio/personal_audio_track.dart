@@ -35,7 +35,7 @@ final _safeStoredFileNamePattern = RegExp(
 
 /// Builds the synthetic stats ID for a personal audio session of [duration].
 String personalAudioSessionId(Duration duration) {
-  final seconds = duration.inSeconds.clamp(0, 86400);
+  final seconds = duration.inSeconds < 0 ? 0 : duration.inSeconds;
   return '$kPersonalAudioSessionIdPrefix$seconds';
 }
 

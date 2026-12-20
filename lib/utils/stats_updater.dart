@@ -253,6 +253,9 @@ Future<bool> _recordCompletion(
       }),
     );
 
+    final trackIdStr = '${payload[TypeConstants.trackIdKey]}';
+    final isPersonal = isPersonalAudioSessionId(trackIdStr);
+
     // Log Firebase analytics event for audio session completion. A replayed
     // completion reaches here again with the history already holding it, so
     // the event would be counted twice; everything below still runs, because
@@ -263,8 +266,6 @@ Future<bool> _recordCompletion(
         'Stats updated successfully for track ${newAudioCompleted.id}',
       );
       try {
-        final trackIdStr = '${payload[TypeConstants.trackIdKey]}';
-        final isPersonal = isPersonalAudioSessionId(trackIdStr);
         final fileId = isPersonal
             ? kPersonalAudioAnalyticsFileId
             : payload[TypeConstants.fileIdKey] as String?;
@@ -302,7 +303,9 @@ Future<bool> _recordCompletion(
     // Tell the session tracker this session completed so it clears the
     // in-progress record and does not also fire audio_session_abandoned.
     await AudioSessionTracker.instance.onCompleted(
-      fileId: payload[TypeConstants.fileIdKey] as String?,
+      fileId: isPersonal
+          ? kPersonalAudioAnalyticsFileId
+          : payload[TypeConstants.fileIdKey] as String?,
     );
 
     // After the refresh, so an end screen rebuilt from this completion (the
@@ -373,8 +376,12 @@ Future<bool> handleRepeatPlaythrough(
     });
 
     statsManager ??= StatsManager()..initialize();
+    final isPersonal = isPersonalAudioSessionId(
+      '${payload[TypeConstants.trackIdKey]}',
+    );
     await statsManager.addRepeatListeningTime(
       payload[TypeConstants.durationIdKey] as int,
+      isPersonalAudio: isPersonal,
     );
     AppLogger.d(
       'STATS',

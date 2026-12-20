@@ -1,16 +1,34 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:medito/constants/strings/analytics_event_constants.dart';
 import 'package:medito/constants/types/type_constants.dart';
 import 'package:medito/models/local_all_stats.dart';
 import 'package:medito/models/local_audio_completed.dart';
 import 'package:medito/models/personal_audio/personal_audio_track.dart';
 import 'package:medito/models/timer/timer_session.dart';
 import 'package:medito/providers/player/player_provider.dart';
+import 'package:medito/services/network/http_api_service.dart';
+import 'package:medito/services/stats_service.dart';
 import 'package:medito/utils/audio_completion_tracker.dart';
+import 'package:medito/utils/audio_session_tracker.dart';
 import 'package:medito/utils/pending_end_screen.dart';
 import 'package:medito/utils/stats_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+class _RecordingStatsService extends StatsService {
+  _RecordingStatsService(SharedPreferences prefs)
+    : super(httpApiService: HttpApiService(), prefs: prefs);
+
+  final List<LocalAllStats> posted = [];
+
+  @override
+  Future<void> postStats(LocalAllStats stats, {bool force = false}) async {
+    posted.add(stats);
+  }
+}
+
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   group('Personal audio synthetic session IDs', () {
     test('round-trips duration and never collides with timer IDs', () {
       final id = personalAudioSessionId(const Duration(minutes: 15, seconds: 30));
@@ -23,6 +41,17 @@ void main() {
       );
       expect(personalAudioSessionDuration('timer-930'), isNull);
       expect(personalAudioSessionDuration('regular_track_id'), isNull);
+    });
+
+    test('preserves valid durations longer than 24 hours without clamping', () {
+      const longDuration = Duration(hours: 25, minutes: 5);
+      final id = personalAudioSessionId(longDuration);
+      expect(id, 'personal-90300');
+      expect(personalAudioSessionDuration(id), longDuration);
+      expect(
+        personalAudioSessionId(const Duration(hours: 26)),
+        isNot(equals(id)),
+      );
     });
   });
 
@@ -156,5 +185,98 @@ void main() {
       expect(upload.totalTracksCompleted, 0);
       expect(upload.totalTimeListened, 0);
     });
+
+    test(
+      'repeated personal listening time stays local and is withheld from server uploads',
+      () async {
+        SharedPreferences.setMockInitialValues({});
+        final prefs = await SharedPreferences.getInstance();
+        final recorder = _RecordingStatsService(prefs);
+        final manager = StatsManager();
+        manager.resetForTesting();
+        await manager.initializeForTesting(statsService: recorder);
+
+        // 1. Catalogue session (5 min) -> uploaded.
+        await manager.addAudioCompleted(
+          LocalAudioCompleted(id: 'cat_track_1', timestamp: 1000),
+          300000,
+        );
+        final postsAfterFirst = recorder.posted.length;
+        expect(postsAfterFirst, greaterThanOrEqualTo(1));
+        expect(recorder.posted.last.totalTimeListened, 300000);
+
+        // 2. Personal completion (10 min) + repeated personal playthrough (10 min).
+        await manager.addAudioCompleted(
+          LocalAudioCompleted(
+            id: personalAudioSessionId(const Duration(minutes: 10)),
+            timestamp: 2000,
+          ),
+          600000,
+          skipPost: true,
+        );
+        await manager.addRepeatListeningTime(600000, isPersonalAudio: true);
+        // Repeat personal time did not trigger an upload of personal duration.
+        expect(recorder.posted.length, postsAfterFirst);
+
+        // Local total reflects catalogue (5m) + personal (10m) + repeat (10m) = 25m.
+        final localStats = await manager.localAllStats;
+        expect(localStats.totalTimeListened, 1500000);
+
+        // 3. Simulate app restart and verify repeat exclusion persists on next upload.
+        manager.resetForTesting();
+        await manager.initializeForTesting(statsService: recorder);
+        await manager.addAudioCompleted(
+          LocalAudioCompleted(id: 'cat_track_2', timestamp: 3000),
+          180000,
+        );
+        expect(recorder.posted.length, greaterThan(postsAfterFirst));
+        // Only catalogue durations (300000 + 180000) reach the server.
+        expect(recorder.posted.last.totalTimeListened, 480000);
+        expect(recorder.posted.last.totalTracksCompleted, 2);
+        manager.resetForTesting();
+      },
+    );
+
+    test(
+      'AudioSessionTracker completion suppresses launch_replay abandon for personal audio',
+      () async {
+        SharedPreferences.setMockInitialValues({});
+        final events = <String>[];
+        final prevSink = AudioSessionTracker.logSink;
+        AudioSessionTracker.logSink = (name, params) async {
+          events.add(name);
+        };
+        addTearDown(() {
+          AudioSessionTracker.logSink = prevSink;
+          AudioSessionTracker.instance.resetForTesting();
+        });
+
+        AudioSessionTracker.instance.resetForTesting();
+        await AudioSessionTracker.instance.onStarted(
+          fileId: kPersonalAudioAnalyticsFileId,
+          guide: kPersonalAudioAnalyticsGuide,
+          durationMs: 600000,
+          startSource: 'personal_audio',
+        );
+        expect(events, [AnalyticsEventConstants.audioSessionStarted]);
+
+        // Simulate app restart while persisted in-progress session exists and
+        // native completion replays during the launch grace window.
+        AudioSessionTracker.instance.resetForTesting();
+        final replayFuture = AudioSessionTracker.instance.replayIfAbandoned(
+          completionGrace: const Duration(milliseconds: 80),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        await AudioSessionTracker.instance.onCompleted(
+          fileId: kPersonalAudioAnalyticsFileId,
+        );
+        await replayFuture;
+
+        expect(
+          events,
+          isNot(contains(AnalyticsEventConstants.audioSessionAbandoned)),
+        );
+      },
+    );
   });
 }

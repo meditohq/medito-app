@@ -39,6 +39,8 @@ class StatsManager {
   static const _syncLockKey = 'stats_sync_lock';
   static const _syncLockTimeout = Duration(seconds: 30);
   static const _syncTtl = Duration(seconds: 60);
+  static const _localPersonalRepeatTimeKey =
+      'local_personal_repeat_listening_time_ms';
 
   late StatsService _statsService;
   late SharedPreferences _prefs;
@@ -50,6 +52,7 @@ class StatsManager {
   bool _dirty = false;
   Future<void>? _pendingPost;
   Duration _dayBoundaryOffset = Duration.zero;
+  int _localPersonalRepeatListeningTimeMs = 0;
 
   // Bumped by clearAllStats. A sync that was already fetching when the stats
   // were cleared (sign-out, account deletion) drops its result instead of
@@ -92,6 +95,8 @@ class StatsManager {
       );
       await _loadLastSyncedAt(_prefs);
       _loadDayBoundaryOffset(_prefs);
+      _localPersonalRepeatListeningTimeMs =
+          _prefs.getInt(_localPersonalRepeatTimeKey) ?? 0;
       _isInitialized = true;
       _initCompleter!.complete();
     } catch (e) {
@@ -695,32 +700,46 @@ class StatsManager {
 
   /// Adds the listening time of a repeated play-through without recording a
   /// new session. See [AudioCompletionTracker.addRepeatListeningTime].
-  Future<void> addRepeatListeningTime(int duration) async {
+  Future<void> addRepeatListeningTime(
+    int duration, {
+    bool isPersonalAudio = false,
+  }) async {
     if (!_isInitialized) {
       await initialize();
     }
     await _ensureStatsLoaded();
 
-    _dirty = true;
+    final withholdFromServer = isPersonalAudio && !kSyncPersonalSessions;
+    if (withholdFromServer && duration > 0) {
+      _localPersonalRepeatListeningTimeMs += duration;
+      await _prefs.setInt(
+        _localPersonalRepeatTimeKey,
+        _localPersonalRepeatListeningTimeMs,
+      );
+    }
+
     _allStats = AudioCompletionTracker.addRepeatListeningTime(
       stats: _allStats,
       duration: duration,
     );
     await _saveLocalAllStatsToSharedPrefs();
 
-    // The local write is the record; don't surface a post failure (the caller
-    // would retry and double-count). _dirty stays true so the next sync pushes.
-    try {
-      await _postStatsForSync(_allStats!);
-      _lastSyncedAt = _getCurrentDate();
-      await _saveLastSyncedAt();
-      _dirty = false;
-    } catch (e) {
-      AppLogger.e(
-        'STATS_MANAGER',
-        'addRepeatListeningTime: post failed, will retry on next sync',
-        e,
-      );
+    if (!withholdFromServer) {
+      _dirty = true;
+      // The local write is the record; don't surface a post failure (the caller
+      // would retry and double-count). _dirty stays true so the next sync pushes.
+      try {
+        await _postStatsForSync(_allStats!);
+        _lastSyncedAt = _getCurrentDate();
+        await _saveLastSyncedAt();
+        _dirty = false;
+      } catch (e) {
+        AppLogger.e(
+          'STATS_MANAGER',
+          'addRepeatListeningTime: post failed, will retry on next sync',
+          e,
+        );
+      }
     }
 
     HomeWidgetService.updateWidgetFromStats(_allStats!).catchError((e) {
@@ -735,29 +754,39 @@ class StatsManager {
 
   /// Prepares a copy of [stats] safe to upload to the remote stats API.
   ///
-  /// When [kSyncPersonalSessions] is `false`, personal audio completions stay
-  /// strictly local so unknown synthetic IDs are never posted to the backend,
-  /// while remote merges keep local personal sessions intact.
+  /// When [kSyncPersonalSessions] is `false`, personal audio completions and
+  /// repeated personal listening time ([excludedRepeatTimeMs]) stay strictly
+  /// local so unknown synthetic IDs and unattributed durations are never posted
+  /// to the backend, while remote merges keep local personal sessions intact.
   @visibleForTesting
-  static LocalAllStats statsForServerUpload(LocalAllStats stats) {
+  static LocalAllStats statsForServerUpload(
+    LocalAllStats stats, {
+    int excludedRepeatTimeMs = 0,
+  }) {
     if (kSyncPersonalSessions) return stats;
     final completed = stats.audioCompleted;
-    if (completed == null ||
-        !completed.any((entry) => isPersonalAudioSessionId(entry.id))) {
+    final hasPersonalCompletions =
+        completed != null &&
+        completed.any((entry) => isPersonalAudioSessionId(entry.id));
+    final safeRepeatExcludedMs =
+        excludedRepeatTimeMs > 0 ? excludedRepeatTimeMs : 0;
+    if (!hasPersonalCompletions && safeRepeatExcludedMs == 0) {
       return stats;
     }
     var personalCount = 0;
-    var personalDurationMs = 0;
+    var personalDurationMs = safeRepeatExcludedMs;
     final filtered = <LocalAudioCompleted>[];
-    for (final entry in completed) {
-      if (isPersonalAudioSessionId(entry.id)) {
-        personalCount++;
-        final personalLength = personalAudioSessionDuration(entry.id);
-        if (personalLength != null) {
-          personalDurationMs += personalLength.inMilliseconds;
+    if (completed != null) {
+      for (final entry in completed) {
+        if (isPersonalAudioSessionId(entry.id)) {
+          personalCount++;
+          final personalLength = personalAudioSessionDuration(entry.id);
+          if (personalLength != null) {
+            personalDurationMs += personalLength.inMilliseconds;
+          }
+        } else {
+          filtered.add(entry);
         }
-      } else {
-        filtered.add(entry);
       }
     }
     final remainingTracks = stats.totalTracksCompleted > personalCount
@@ -767,14 +796,17 @@ class StatsManager {
         ? stats.totalTimeListened - personalDurationMs
         : 0;
     return stats.copyWith(
-      audioCompleted: filtered,
+      audioCompleted: completed == null ? null : filtered,
       totalTracksCompleted: remainingTracks,
       totalTimeListened: remainingTime,
     );
   }
 
   Future<void> _postStatsForSync(LocalAllStats stats, {bool force = false}) {
-    final payload = statsForServerUpload(stats);
+    final payload = statsForServerUpload(
+      stats,
+      excludedRepeatTimeMs: _localPersonalRepeatListeningTimeMs,
+    );
     return _statsService.postStats(payload, force: force);
   }
 
@@ -806,6 +838,8 @@ class StatsManager {
     // flushPendingPost / the next sync still knows there's unsynced state
     // to push.
     _dirty = true;
+    _localPersonalRepeatListeningTimeMs = 0;
+    await _prefs.remove(_localPersonalRepeatTimeKey);
 
     _allStats = snapshot.copyWith(
       updated: _getCurrentDate().millisecondsSinceEpoch,
@@ -1021,8 +1055,10 @@ class StatsManager {
     }
     _clearGeneration++;
     _dirty = false;
+    _localPersonalRepeatListeningTimeMs = 0;
     var prefs = _prefs;
     await prefs.remove(SharedPreferenceConstants.localAllStatsKey);
+    await prefs.remove(_localPersonalRepeatTimeKey);
     _allStats = LocalAllStats.empty();
     // Reset sync timestamp so that sync will run after clearing
     _lastSyncedAt = null;
@@ -1224,6 +1260,7 @@ class StatsManager {
     _lastSyncedAt = null;
     _dirty = false;
     _dayBoundaryOffset = Duration.zero;
+    _localPersonalRepeatListeningTimeMs = 0;
   }
 
   @visibleForTesting
@@ -1259,6 +1296,8 @@ class StatsManager {
           StatsService(httpApiService: HttpApiService(), prefs: _prefs);
       await _loadLastSyncedAt(_prefs);
       _loadDayBoundaryOffset(_prefs);
+      _localPersonalRepeatListeningTimeMs =
+          _prefs.getInt(_localPersonalRepeatTimeKey) ?? 0;
       _isInitialized = true;
     }
   }
