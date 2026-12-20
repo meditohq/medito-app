@@ -82,10 +82,18 @@ class PendingEndScreen {
     DateTime? now,
   }) async {
     try {
+      // Never persist private personal-audio titles or filesystem paths in
+      // SharedPreferences (which is backed up by the OS).
+      final persistedRequest = request.isPersonalAudio
+          ? request.copyWith(
+              title: request.systemTitle ?? 'Personal meditation',
+              localFilePath: null,
+            )
+          : request;
       await prefs.setString(
         prefsKey,
         jsonEncode({
-          _requestKey: request.toJson(),
+          _requestKey: persistedRequest.toJson(),
           if (priorStats != null) _priorStatsKey: priorStats.toJson(),
           _startedAtKey: (now ?? DateTime.now()).millisecondsSinceEpoch,
         }),

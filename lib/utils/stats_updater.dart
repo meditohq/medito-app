@@ -1,3 +1,4 @@
+import '../models/personal_audio/personal_audio_track.dart';
 import '../models/timer/timer_session.dart';
 
 import 'dart:async';
@@ -252,6 +253,9 @@ Future<bool> _recordCompletion(
       }),
     );
 
+    final trackIdStr = '${payload[TypeConstants.trackIdKey]}';
+    final isPersonal = isPersonalAudioSessionId(trackIdStr);
+
     // Log Firebase analytics event for audio session completion. A replayed
     // completion reaches here again with the history already holding it, so
     // the event would be counted twice; everything below still runs, because
@@ -262,11 +266,15 @@ Future<bool> _recordCompletion(
         'Stats updated successfully for track ${newAudioCompleted.id}',
       );
       try {
-        final fileId = payload[TypeConstants.fileIdKey] as String?;
-        // Timer sessions report a fixed guide (native completion passes the
-        // empty artist), so they filter out of narrator stats in one place.
-        final guide = isTimerSessionId('${payload[TypeConstants.trackIdKey]}')
+        final fileId = isPersonal
+            ? kPersonalAudioAnalyticsFileId
+            : payload[TypeConstants.fileIdKey] as String?;
+        // Timer and personal sessions report fixed guide/file tokens so private
+        // titles never reach analytics and narrator stats stay clean.
+        final guide = isTimerSessionId(trackIdStr)
             ? AnalyticsEventConstants.timerGuide
+            : isPersonal
+            ? kPersonalAudioAnalyticsGuide
             : payload[TypeConstants.guideIdKey] as String?;
 
         await FirebaseAnalyticsService().logEvent(
@@ -295,7 +303,9 @@ Future<bool> _recordCompletion(
     // Tell the session tracker this session completed so it clears the
     // in-progress record and does not also fire audio_session_abandoned.
     await AudioSessionTracker.instance.onCompleted(
-      fileId: payload[TypeConstants.fileIdKey] as String?,
+      fileId: isPersonal
+          ? kPersonalAudioAnalyticsFileId
+          : payload[TypeConstants.fileIdKey] as String?,
     );
 
     // After the refresh, so an end screen rebuilt from this completion (the
@@ -366,8 +376,12 @@ Future<bool> handleRepeatPlaythrough(
     });
 
     statsManager ??= StatsManager()..initialize();
+    final isPersonal = isPersonalAudioSessionId(
+      '${payload[TypeConstants.trackIdKey]}',
+    );
     await statsManager.addRepeatListeningTime(
       payload[TypeConstants.durationIdKey] as int,
+      isPersonalAudio: isPersonal,
     );
     AppLogger.d(
       'STATS',

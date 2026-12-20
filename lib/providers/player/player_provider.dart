@@ -7,6 +7,7 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:medito/models/models.dart';
+import 'package:medito/models/personal_audio/personal_audio_track.dart';
 import 'package:medito/models/timer/timer_session.dart';
 
 import '../../models/player/repeat_mode.dart' as app_repeat;
@@ -44,7 +45,9 @@ class PlayerProvider extends Notifier<PlaybackRequest?> {
   Future<void> play(PlaybackRequest request) async {
     AppLogger.d(
       'PLAYER',
-      'Loading track: ${request.title}, fileId: ${request.fileId}',
+      request.isPersonalAudio
+          ? 'Loading personal audio track'
+          : 'Loading track: ${request.title}, fileId: ${request.fileId}',
     );
 
     // The audio state outlives sessions; drop the previous track's (possibly
@@ -59,13 +62,23 @@ class PlayerProvider extends Notifier<PlaybackRequest?> {
     final origin = SessionOrigin.instance.originFor(request.trackId);
     unawaited(
       AudioSessionTracker.instance.onStarted(
-        fileId: request.fileId,
+        fileId: request.isPersonalAudio
+            ? kPersonalAudioAnalyticsFileId
+            : request.fileId,
         guide: request.isTimer
             ? AnalyticsEventConstants.timerGuide
+            : request.isPersonalAudio
+            ? kPersonalAudioAnalyticsGuide
             : request.guideName,
         durationMs: request.duration,
-        startSource: request.isTimer ? SessionOrigin.timer : origin.source,
-        packId: request.isTimer ? null : origin.packId,
+        startSource: request.isTimer
+            ? SessionOrigin.timer
+            : request.isPersonalAudio
+            ? SessionOrigin.personalAudio
+            : origin.source,
+        packId: request.isTimer || request.isPersonalAudio
+            ? null
+            : origin.packId,
       ),
     );
   }
@@ -82,21 +95,63 @@ class PlayerProvider extends Notifier<PlaybackRequest?> {
     state = request;
   }
 
+  /// Builds the OS media-session / lock-screen metadata for [request].
+  ///
+  /// Personal audio tracks always publish a generic system title so private
+  /// filenames and session titles never leak to lock screens, watches, or car
+  /// displays.
+  static pigeon.Track buildSystemTrackMetadata(PlaybackRequest request) {
+    if (request.isPersonalAudio) {
+      return pigeon.Track(
+        id: request.trackId,
+        title: request.systemTitle ?? 'Personal meditation',
+        fileId: request.fileId,
+        artist: '',
+        artistUrl: null,
+        description: '',
+        imageUrl: '',
+      );
+    }
+    return pigeon.Track(
+      id: request.trackId,
+      title: request.title,
+      fileId: request.fileId,
+      artist: request.guideName ?? '',
+      artistUrl: request.artist?.path,
+      description: request.description,
+      imageUrl: request.coverUrl,
+    );
+  }
+
   Future<void> _playTrack(PlaybackRequest request) async {
     AppLogger.d(
       'PLAYER',
-      '_playTrack called for track: ${request.trackId}, file: ${request.fileId}',
+      request.isPersonalAudio
+          ? '_playTrack called for personal audio session'
+          : '_playTrack called for track: ${request.trackId}, file: ${request.fileId}',
     );
 
-    // Timer playback sources are local and don't go through the downloader.
-    final downloadPath = request.isTimer
-        ? null
-        : await ref
-              .read(audioDownloaderProvider.notifier)
-              .getTrackPath(_constructFileName(request));
-
-    final url = downloadPath ?? request.remoteUrl;
-    AppLogger.d('PLAYER', 'Will use path: $url');
+    String? downloadPath;
+    String url;
+    if (request.isPersonalAudio) {
+      final path = request.localFilePath;
+      if (path == null || path.isEmpty || !File(path).existsSync()) {
+        throw const PersonalAudioException(
+          PersonalAudioErrorCode.fileUnavailable,
+        );
+      }
+      downloadPath = path;
+      url = Uri.file(path).toString();
+    } else {
+      // Timer playback sources are local and don't go through the downloader.
+      downloadPath = request.isTimer
+          ? null
+          : await ref
+                .read(audioDownloaderProvider.notifier)
+                .getTrackPath(_constructFileName(request));
+      url = downloadPath ?? request.remoteUrl;
+      AppLogger.d('PLAYER', 'Will use path: $url');
+    }
 
     // Both engines outlive the player screen and keep their last repeat mode
     // and speed across tracks, while each player screen starts at repeat off /
@@ -107,15 +162,7 @@ class PlayerProvider extends Notifier<PlaybackRequest?> {
         ? app_repeat.RepeatMode.none
         : ref.read(repeatStateProvider);
 
-    final trackData = pigeon.Track(
-      id: request.trackId,
-      title: request.title,
-      fileId: request.fileId,
-      artist: request.guideName ?? '',
-      artistUrl: request.artist?.path,
-      description: request.description,
-      imageUrl: request.coverUrl,
-    );
+    final trackData = buildSystemTrackMetadata(request);
 
     if (Platform.isAndroid) {
       AppLogger.d(
@@ -219,11 +266,14 @@ class PlayerProvider extends Notifier<PlaybackRequest?> {
     const maxAttempts = 3;
     const initialDelayMs = 300;
 
+    final isPersonal = isPersonalAudioSessionId(trackData.id);
     for (var attempt = 0; attempt < maxAttempts; attempt++) {
       try {
         AppLogger.d(
           'PLAYER',
-          'Calling playAudio with url: $url (attempt ${attempt + 1})',
+          isPersonal
+              ? 'Calling playAudio for personal audio (attempt ${attempt + 1})'
+              : 'Calling playAudio with url: $url (attempt ${attempt + 1})',
         );
 
         await _api.playAudio(pigeon.AudioData(url: url, track: trackData));

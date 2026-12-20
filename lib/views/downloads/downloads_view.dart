@@ -15,6 +15,7 @@ import 'package:flutter/services.dart';
 import 'package:medito/services/watch_download_service.dart';
 import 'package:medito/views/downloads/widgets/download_list_item.dart';
 import 'package:medito/views/downloads/widgets/download_options_sheet.dart';
+import 'package:medito/views/downloads/widgets/personal_audio_section.dart';
 import 'package:medito/views/player/widgets/bottom_actions/single_back_action_bar.dart';
 import 'package:medito/widgets/headers/medito_app_bar_small.dart';
 import 'package:medito/widgets/widgets.dart';
@@ -275,42 +276,51 @@ class _DownloadsViewState extends ConsumerState<DownloadsView>
     return ReorderableListView(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
       // One heading stop, "Tracks 3", instead of the name and count apart.
-      header: Padding(
-        padding: const EdgeInsets.only(bottom: 20, top: 8),
-        child: MergeSemantics(
-          child: Semantics(
-            header: true,
-            child: Row(
-              children: [
-                Icon(
-                  Icons.offline_pin_outlined,
-                  size: 20,
-                  color: context.text.muted.bodySmall.color,
+      header: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (!_selecting) ...[
+            const PersonalAudioSection(),
+            const SizedBox(height: 16),
+          ],
+          Padding(
+            padding: const EdgeInsets.only(bottom: 20, top: 8),
+            child: MergeSemantics(
+              child: Semantics(
+                header: true,
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.offline_pin_outlined,
+                      size: 20,
+                      color: context.text.muted.bodySmall.color,
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      AppLocalizations.of(context)!.tracks,
+                      style: context.text.muted.bodySmall,
+                    ),
+                    const Spacer(),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).cardColor,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        '${visible.length}',
+                        style: context.text.muted.caption,
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 8),
-                Text(
-                  AppLocalizations.of(context)!.tracks,
-                  style: context.text.muted.bodySmall,
-                ),
-                const Spacer(),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).cardColor,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Text(
-                    '${visible.length}',
-                    style: context.text.muted.caption,
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
-        ),
+        ],
       ),
       buildDefaultDragHandles: false,
       onReorderItem: (int oldIndex, int newIndex) {
@@ -329,32 +339,37 @@ class _DownloadsViewState extends ConsumerState<DownloadsView>
     );
   }
 
-  Widget _getEmptyWidget() => Center(
-    child: SingleChildScrollView(
-      padding: const EdgeInsets.all(32),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(24),
-            decoration: BoxDecoration(
-              color: Theme.of(context).cardColor,
-              shape: BoxShape.circle,
+  Widget _getEmptyWidget() => SingleChildScrollView(
+    padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const PersonalAudioSection(),
+        const SizedBox(height: 32),
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(24),
+              decoration: BoxDecoration(
+                color: Theme.of(context).cardColor,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                Icons.download_rounded,
+                size: 36,
+                color: Theme.of(context).colorScheme.onSurface,
+              ),
             ),
-            child: Icon(
-              Icons.download_rounded,
-              size: 36,
-              color: Theme.of(context).colorScheme.onSurface,
+            const SizedBox(height: 24),
+            Text(
+              AppLocalizations.of(context)!.emptyDownloadsMessage,
+              textAlign: TextAlign.center,
+              style: context.text.muted.bodySmall,
             ),
-          ),
-          const SizedBox(height: 24),
-          Text(
-            AppLocalizations.of(context)!.emptyDownloadsMessage,
-            textAlign: TextAlign.center,
-            style: context.text.muted.bodySmall,
-          ),
-        ],
-      ),
+          ],
+        ),
+      ],
     ),
   );
 

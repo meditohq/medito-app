@@ -6303,6 +6303,114 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Medito is free because people who use it chip in. If it\'s become part of your routine, would you help keep it going?'**
   String get endScreenMilestoneBody;
+
+  /// Section heading for locally imported personal audio meditations in Downloads
+  ///
+  /// In en, this message translates to:
+  /// **'Personal audio'**
+  String get personalAudio;
+
+  /// Generic fallback and lock-screen title for a personal imported audio track
+  ///
+  /// In en, this message translates to:
+  /// **'Personal meditation'**
+  String get personalMeditation;
+
+  /// Button label to pick and import a personal audio file from the device
+  ///
+  /// In en, this message translates to:
+  /// **'Import audio'**
+  String get importAudio;
+
+  /// Empty-state explanation inside the Personal audio section of Downloads
+  ///
+  /// In en, this message translates to:
+  /// **'Import your own guided meditations (MP3, M4A, AAC, or WAV) to play them with Medito\'s player, background sounds, and stats.'**
+  String get personalAudioEmptyDescription;
+
+  /// Privacy and retention note reminding the user that personal audio files are stored locally on-device only
+  ///
+  /// In en, this message translates to:
+  /// **'Medito saves a private copy on this device. Keep your original if you reinstall the app.'**
+  String get personalAudioDeviceOnlyNotice;
+
+  /// Snackbar confirming a personal audio file was imported
+  ///
+  /// In en, this message translates to:
+  /// **'Audio imported'**
+  String get personalAudioImported;
+
+  /// Snackbar confirming a personal audio track was deleted from Medito
+  ///
+  /// In en, this message translates to:
+  /// **'Removed from Medito'**
+  String get personalAudioRemoved;
+
+  /// Subtitle shown when an imported personal audio file is missing on disk
+  ///
+  /// In en, this message translates to:
+  /// **'File unavailable — tap to remove'**
+  String get personalAudioFileUnavailable;
+
+  /// Menu item and dialog title to rename an imported personal audio track
+  ///
+  /// In en, this message translates to:
+  /// **'Rename'**
+  String get renamePersonalAudio;
+
+  /// Text field hint when renaming an imported personal audio track
+  ///
+  /// In en, this message translates to:
+  /// **'Meditation title'**
+  String get personalAudioTitleHint;
+
+  /// Confirmation dialog title when removing a personal audio track
+  ///
+  /// In en, this message translates to:
+  /// **'Remove personal audio?'**
+  String get removePersonalAudioTitle;
+
+  /// Confirmation dialog body explaining only Medito's private copy is deleted
+  ///
+  /// In en, this message translates to:
+  /// **'Remove “{title}” from Medito? This deletes Medito\'s copy on this device and does not affect your original file.'**
+  String removePersonalAudioBody(String title);
+
+  /// Menu item and confirmation button label to delete Medito's copy of a personal audio file
+  ///
+  /// In en, this message translates to:
+  /// **'Remove from Medito'**
+  String get removeFromMedito;
+
+  /// Error snackbar when a selected file has an unsupported audio extension
+  ///
+  /// In en, this message translates to:
+  /// **'Unsupported file format. Please choose an MP3, M4A, AAC, or WAV file.'**
+  String get personalAudioUnsupportedFormat;
+
+  /// Error snackbar when a selected personal audio file exceeds the size cap
+  ///
+  /// In en, this message translates to:
+  /// **'This file is too large to import (max 250 MB).'**
+  String get personalAudioFileTooLarge;
+
+  /// Error snackbar when a selected audio file cannot be decoded
+  ///
+  /// In en, this message translates to:
+  /// **'Could not read this audio file. Please try another file.'**
+  String get personalAudioUnreadableFile;
+
+  /// Generic error snackbar when importing a personal audio file fails
+  ///
+  /// In en, this message translates to:
+  /// **'Could not import this audio file. Please try again.'**
+  String get personalAudioImportFailed;
+
+  /// History entry title for a completed personal audio session
+  ///
+  /// In en, this message translates to:
+  /// **'Personal audio · {duration}'**
+  String personalAudioHistoryTitle(String duration);
 }
 
 class _AppLocalizationsDelegate

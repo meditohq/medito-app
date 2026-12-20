@@ -3633,4 +3633,69 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get endScreenMilestoneBody =>
       'Medito ist kostenlos, weil Menschen, die es nutzen, etwas beitragen. Wenn es Teil deiner Routine geworden ist: Hilfst du mit, dass es so bleibt?';
+
+  @override
+  String get personalAudio => 'Persönliches Audio';
+
+  @override
+  String get personalMeditation => 'Persönliche Meditation';
+
+  @override
+  String get importAudio => 'Audio importieren';
+
+  @override
+  String get personalAudioEmptyDescription =>
+      'Importiere eigene geführte Meditationen (MP3, M4A, AAC oder WAV) und höre sie mit dem Medito-Player, Hintergrundgeräuschen und deinen Statistiken.';
+
+  @override
+  String get personalAudioDeviceOnlyNotice =>
+      'Medito speichert eine private Kopie auf diesem Gerät. Behalte das Original, falls du die App neu installierst.';
+
+  @override
+  String get personalAudioImported => 'Audio importiert';
+
+  @override
+  String get personalAudioRemoved => 'Aus Medito entfernt';
+
+  @override
+  String get personalAudioFileUnavailable =>
+      'Datei nicht verfügbar – zum Entfernen tippen';
+
+  @override
+  String get renamePersonalAudio => 'Umbenennen';
+
+  @override
+  String get personalAudioTitleHint => 'Titel der Meditation';
+
+  @override
+  String get removePersonalAudioTitle => 'Persönliches Audio entfernen?';
+
+  @override
+  String removePersonalAudioBody(String title) {
+    return '„$title“ aus Medito entfernen? Dadurch wird nur die Kopie von Medito auf diesem Gerät gelöscht, nicht deine Originaldatei.';
+  }
+
+  @override
+  String get removeFromMedito => 'Aus Medito entfernen';
+
+  @override
+  String get personalAudioUnsupportedFormat =>
+      'Nicht unterstütztes Dateiformat. Bitte wähle eine MP3-, M4A-, AAC- oder WAV-Datei.';
+
+  @override
+  String get personalAudioFileTooLarge =>
+      'Diese Datei ist zu groß für den Import (max. 250 MB).';
+
+  @override
+  String get personalAudioUnreadableFile =>
+      'Diese Audiodatei konnte nicht gelesen werden. Bitte versuche eine andere Datei.';
+
+  @override
+  String get personalAudioImportFailed =>
+      'Diese Audiodatei konnte nicht importiert werden. Bitte versuche es erneut.';
+
+  @override
+  String personalAudioHistoryTitle(String duration) {
+    return 'Persönliches Audio · $duration';
+  }
 }

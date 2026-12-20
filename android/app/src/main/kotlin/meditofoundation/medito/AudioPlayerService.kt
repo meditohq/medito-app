@@ -514,8 +514,19 @@ class AudioPlayerService : MediaSessionService(), Player.Listener, MeditoAudioSe
         updateNotification()
     }
 
+    @Volatile
+    private var currentIsPersonal: Boolean = false
+
     override fun onPlayerError(error: PlaybackException) {
-        Log.e(TAG, "❌ Player error: ${error.errorCodeName} — ${error.message}", error)
+        val isPersonal = currentIsPersonal ||
+            (::primaryPlayer.isInitialized &&
+                primaryPlayer.currentMediaItem?.mediaId?.startsWith("personal-") == true)
+        val safeMessage = if (isPersonal) "personal_audio_playback_error" else (error.message ?: "unknown")
+        if (isPersonal) {
+            Log.e(TAG, "❌ Player error on personal audio: ${error.errorCodeName}")
+        } else {
+            Log.e(TAG, "❌ Player error: ${error.errorCodeName} — ${error.message}", error)
+        }
         if (!::primaryPlayer.isInitialized) return
         val resumePos = primaryPlayer.currentPosition.takeIf { it > 0 } ?: 0L
         val duration = primaryPlayer.duration.takeIf { it != C.TIME_UNSET } ?: -1L
@@ -524,7 +535,7 @@ class AudioPlayerService : MediaSessionService(), Player.Listener, MeditoAudioSe
             handler.post {
                 api.reportPlayerError(
                     error.errorCodeName,
-                    error.message ?: "unknown",
+                    safeMessage,
                     resumePos,
                     duration,
                 ) { /* fire-and-forget */ }
@@ -800,7 +811,13 @@ class AudioPlayerService : MediaSessionService(), Player.Listener, MeditoAudioSe
     }
 
     override fun playAudio(audioData: AudioData): Boolean {
-        Log.d(TAG, "🔊 playAudio called with URL: ${audioData.url}, trackId: ${audioData.track.id}")
+        val isPersonal = audioData.track.id.startsWith("personal-")
+        currentIsPersonal = isPersonal
+        if (isPersonal) {
+            Log.d(TAG, "🔊 playAudio called for personal audio session, trackId: ${audioData.track.id}")
+        } else {
+            Log.d(TAG, "🔊 playAudio called with URL: ${audioData.url}, trackId: ${audioData.track.id}")
+        }
         if (!isServiceFullyInitialized || !::primaryPlayer.isInitialized || !::backgroundMusicPlayer.isInitialized) {
             Log.e(TAG, "❌ Players not initialized or service not ready")
             return false

@@ -3628,4 +3628,69 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String get endScreenMilestoneBody =>
       'Medito es gratis porque quienes lo usan aportan un poco. Si ya forma parte de tu rutina, ¿nos ayudas a mantenerlo?';
+
+  @override
+  String get personalAudio => 'Audio personal';
+
+  @override
+  String get personalMeditation => 'Meditación personal';
+
+  @override
+  String get importAudio => 'Importar audio';
+
+  @override
+  String get personalAudioEmptyDescription =>
+      'Importa tus propias meditaciones guiadas (MP3, M4A, AAC o WAV) para escucharlas con el reproductor, sonidos de fondo y estadísticas de Medito.';
+
+  @override
+  String get personalAudioDeviceOnlyNotice =>
+      'Medito guarda una copia privada en este dispositivo. Conserva el original si reinstalas la aplicación.';
+
+  @override
+  String get personalAudioImported => 'Audio importado';
+
+  @override
+  String get personalAudioRemoved => 'Eliminado de Medito';
+
+  @override
+  String get personalAudioFileUnavailable =>
+      'Archivo no disponible — toca para eliminar';
+
+  @override
+  String get renamePersonalAudio => 'Renombrar';
+
+  @override
+  String get personalAudioTitleHint => 'Título de la meditación';
+
+  @override
+  String get removePersonalAudioTitle => '¿Eliminar audio personal?';
+
+  @override
+  String removePersonalAudioBody(String title) {
+    return '¿Eliminar «$title» de Medito? Esto solo borra la copia guardada por Medito en este dispositivo y no afecta a tu archivo original.';
+  }
+
+  @override
+  String get removeFromMedito => 'Eliminar de Medito';
+
+  @override
+  String get personalAudioUnsupportedFormat =>
+      'Formato no compatible. Elige un archivo MP3, M4A, AAC o WAV.';
+
+  @override
+  String get personalAudioFileTooLarge =>
+      'Este archivo es demasiado grande para importarlo (máx. 250 MB).';
+
+  @override
+  String get personalAudioUnreadableFile =>
+      'No se pudo leer este archivo de audio. Prueba con otro archivo.';
+
+  @override
+  String get personalAudioImportFailed =>
+      'No se pudo importar este archivo de audio. Inténtalo de nuevo.';
+
+  @override
+  String personalAudioHistoryTitle(String duration) {
+    return 'Audio personal · $duration';
+  }
 }
