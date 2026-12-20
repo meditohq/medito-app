@@ -21,6 +21,9 @@ abstract class PlaybackRequest with _$PlaybackRequest {
     required bool hasBackgroundSound,
     String? guideName,
     TrackArtist? artist,
+    @Default(false) bool isPersonalAudio,
+    String? localFilePath,
+    String? systemTitle,
   }) = _PlaybackRequest;
 
   factory PlaybackRequest.fromJson(Map<String, Object?> json) =>

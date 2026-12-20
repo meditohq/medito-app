@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:medito/constants/strings/shared_preference_constants.dart';
 import 'package:medito/constants/types/type_constants.dart';
 import 'package:medito/models/local_all_stats.dart';
+import 'package:medito/models/personal_audio/personal_audio_track.dart';
 import 'package:medito/services/network/http_api_service.dart';
 import 'package:medito/services/stats_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -226,7 +227,7 @@ class StatsManager {
 
       await saveConsistencyScoreHistory(newConsistencyScore);
       await _saveLocalAllStatsToSharedPrefs();
-      await _statsService.postStats(_allStats!);
+      await _postStatsForSync(_allStats!);
       // Mark as synced and clear dirty flag after successful POST
       _lastSyncedAt = _getCurrentDate();
       await _saveLastSyncedAt();
@@ -627,12 +628,20 @@ class StatsManager {
     // Mark as dirty since we're about to modify stats
     _dirty = true;
 
+    // Align personal audio duration with the whole-second value encoded in its
+    // synthetic ID so statsForServerUpload subtracts the exact millisecond
+    // amount without leaving sub-second residuals on the server.
+    final effectiveDuration = isPersonalAudioSessionId(audioCompleted.id)
+        ? (personalAudioSessionDuration(audioCompleted.id)?.inMilliseconds ??
+              duration)
+        : duration;
+
     // Update stats with the completed audio
     final previousStats = _allStats;
     _allStats = AudioCompletionTracker.updateStatsWithCompletedAudio(
       stats: _allStats,
       audioCompleted: audioCompleted,
-      duration: duration,
+      duration: effectiveDuration,
     );
 
     // Calculate streak and consistency score, then save stats
@@ -656,7 +665,7 @@ class StatsManager {
         return true;
       }
 
-      await _statsService.postStats(_allStats!);
+      await _postStatsForSync(_allStats!);
       // Mark as synced and clear dirty flag after successful POST
       _lastSyncedAt = _getCurrentDate();
       await _saveLastSyncedAt();
@@ -702,7 +711,7 @@ class StatsManager {
     // The local write is the record; don't surface a post failure (the caller
     // would retry and double-count). _dirty stays true so the next sync pushes.
     try {
-      await _statsService.postStats(_allStats!);
+      await _postStatsForSync(_allStats!);
       _lastSyncedAt = _getCurrentDate();
       await _saveLastSyncedAt();
       _dirty = false;
@@ -724,11 +733,56 @@ class StatsManager {
   Future<void> flushPendingPost() => _pendingPost ??= _flushPendingPost()
       .whenComplete(() => _pendingPost = null);
 
+  /// Prepares a copy of [stats] safe to upload to the remote stats API.
+  ///
+  /// When [kSyncPersonalSessions] is `false`, personal audio completions stay
+  /// strictly local so unknown synthetic IDs are never posted to the backend,
+  /// while remote merges keep local personal sessions intact.
+  @visibleForTesting
+  static LocalAllStats statsForServerUpload(LocalAllStats stats) {
+    if (kSyncPersonalSessions) return stats;
+    final completed = stats.audioCompleted;
+    if (completed == null ||
+        !completed.any((entry) => isPersonalAudioSessionId(entry.id))) {
+      return stats;
+    }
+    var personalCount = 0;
+    var personalDurationMs = 0;
+    final filtered = <LocalAudioCompleted>[];
+    for (final entry in completed) {
+      if (isPersonalAudioSessionId(entry.id)) {
+        personalCount++;
+        final personalLength = personalAudioSessionDuration(entry.id);
+        if (personalLength != null) {
+          personalDurationMs += personalLength.inMilliseconds;
+        }
+      } else {
+        filtered.add(entry);
+      }
+    }
+    final remainingTracks = stats.totalTracksCompleted > personalCount
+        ? stats.totalTracksCompleted - personalCount
+        : 0;
+    final remainingTime = stats.totalTimeListened > personalDurationMs
+        ? stats.totalTimeListened - personalDurationMs
+        : 0;
+    return stats.copyWith(
+      audioCompleted: filtered,
+      totalTracksCompleted: remainingTracks,
+      totalTimeListened: remainingTime,
+    );
+  }
+
+  Future<void> _postStatsForSync(LocalAllStats stats, {bool force = false}) {
+    final payload = statsForServerUpload(stats);
+    return _statsService.postStats(payload, force: force);
+  }
+
   Future<void> _flushPendingPost() async {
     final generation = _clearGeneration;
     while (_dirty && _allStats != null && generation == _clearGeneration) {
       final snapshot = _allStats!;
-      await _statsService.postStats(snapshot);
+      await _postStatsForSync(snapshot);
       if (generation != _clearGeneration) return;
       if (!identical(snapshot, _allStats)) continue;
       _lastSyncedAt = _getCurrentDate();
@@ -767,7 +821,7 @@ class StatsManager {
     // because the server sync hiccupped. _dirty stays true so the next
     // sync retries automatically.
     try {
-      await _statsService.postStats(_allStats!);
+      await _postStatsForSync(_allStats!);
       _lastSyncedAt = _getCurrentDate();
       await _saveLastSyncedAt();
       _dirty = false;
@@ -853,7 +907,7 @@ class StatsManager {
     await _saveLocalAllStatsToSharedPrefs(force: true);
     // force: the empty history is the user's intent here. Without it the
     // service skips the POST and the server keeps the deleted session.
-    await _statsService.postStats(_allStats!, force: true);
+    await _postStatsForSync(_allStats!, force: true);
     _lastSyncedAt = _getCurrentDate();
     await _saveLastSyncedAt();
     _dirty = false;
@@ -883,7 +937,7 @@ class StatsManager {
       );
 
       await _saveLocalAllStatsToSharedPrefs();
-      await _statsService.postStats(_allStats!);
+      await _postStatsForSync(_allStats!);
       // Mark as synced and clear dirty flag after successful POST
       _lastSyncedAt = _getCurrentDate();
       await _saveLastSyncedAt();
@@ -929,7 +983,7 @@ class StatsManager {
       );
 
       await _saveLocalAllStatsToSharedPrefs();
-      await _statsService.postStats(_allStats!);
+      await _postStatsForSync(_allStats!);
       _lastSyncedAt = _getCurrentDate();
       await _saveLastSyncedAt();
       _dirty = false;
@@ -953,7 +1007,7 @@ class StatsManager {
       );
 
       await _saveLocalAllStatsToSharedPrefs();
-      await _statsService.postStats(_allStats!);
+      await _postStatsForSync(_allStats!);
       // Mark as synced and clear dirty flag after successful POST
       _lastSyncedAt = _getCurrentDate();
       await _saveLastSyncedAt();

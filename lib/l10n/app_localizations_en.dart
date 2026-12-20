@@ -3569,4 +3569,68 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get endScreenMilestoneBody =>
       'Medito is free because people who use it chip in. If it\'s become part of your routine, would you help keep it going?';
+
+  @override
+  String get personalAudio => 'Personal audio';
+
+  @override
+  String get personalMeditation => 'Personal meditation';
+
+  @override
+  String get importAudio => 'Import audio';
+
+  @override
+  String get personalAudioEmptyDescription =>
+      'Import your own guided meditations (MP3, M4A, AAC, or WAV) to play them with Medito\'s player, background sounds, and stats.';
+
+  @override
+  String get personalAudioDeviceOnlyNotice =>
+      'Medito saves a private copy on this device. Keep your original if you reinstall the app.';
+
+  @override
+  String get personalAudioImported => 'Audio imported';
+
+  @override
+  String get personalAudioRemoved => 'Removed from Medito';
+
+  @override
+  String get personalAudioFileUnavailable => 'File unavailable — tap to remove';
+
+  @override
+  String get renamePersonalAudio => 'Rename';
+
+  @override
+  String get personalAudioTitleHint => 'Meditation title';
+
+  @override
+  String get removePersonalAudioTitle => 'Remove personal audio?';
+
+  @override
+  String removePersonalAudioBody(String title) {
+    return 'Remove “$title” from Medito? This deletes Medito\'s copy on this device and does not affect your original file.';
+  }
+
+  @override
+  String get removeFromMedito => 'Remove from Medito';
+
+  @override
+  String get personalAudioUnsupportedFormat =>
+      'Unsupported file format. Please choose an MP3, M4A, AAC, or WAV file.';
+
+  @override
+  String get personalAudioFileTooLarge =>
+      'This file is too large to import (max 250 MB).';
+
+  @override
+  String get personalAudioUnreadableFile =>
+      'Could not read this audio file. Please try another file.';
+
+  @override
+  String get personalAudioImportFailed =>
+      'Could not import this audio file. Please try again.';
+
+  @override
+  String personalAudioHistoryTitle(String duration) {
+    return 'Personal audio · $duration';
+  }
 }

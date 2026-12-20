@@ -1,5 +1,6 @@
 import 'package:medito/models/local_audio_completed.dart';
 import 'package:medito/models/local_all_stats.dart';
+import 'package:medito/models/personal_audio/personal_audio_track.dart';
 import 'package:medito/models/timer/timer_session.dart';
 import 'package:medito/utils/day_boundary.dart';
 
@@ -48,9 +49,11 @@ class AudioCompletionTracker {
     required LocalAudioCompleted audioCompleted,
     required int duration,
   }) {
-    // tracksChecked marks catalogue tracks as done. Timer ids carry their
-    // length, so each one would be a new, meaningless entry.
-    final checksTrack = !isTimerSessionId(audioCompleted.id);
+    // tracksChecked marks catalogue tracks as done. Timer and personal audio
+    // ids carry their length, so each one would be a new, meaningless entry.
+    final checksTrack =
+        !isTimerSessionId(audioCompleted.id) &&
+        !isPersonalAudioSessionId(audioCompleted.id);
     if (stats == null) {
       return LocalAllStats.empty().copyWith(
         audioCompleted: [audioCompleted],
