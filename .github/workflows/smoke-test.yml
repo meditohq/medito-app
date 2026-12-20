@@ -46,7 +46,7 @@ jobs:
           path: ${{ runner.tool_cache }}/flutter
           key: flutter-sdk-${{ runner.os }}-${{ runner.arch }}-3.50.0
 
-      - uses: subosito/flutter-action@v2.23.0
+      - uses: subosito/flutter-action@v2.24.0
         with:
           flutter-version: '3.50.0'
           cache: false
@@ -332,7 +332,7 @@ jobs:
           path: ${{ runner.tool_cache }}/flutter
           key: flutter-sdk-${{ runner.os }}-${{ runner.arch }}-3.50.0
 
-      - uses: subosito/flutter-action@v2.23.0
+      - uses: subosito/flutter-action@v2.24.0
         with:
           flutter-version: '3.50.0'
           cache: false
