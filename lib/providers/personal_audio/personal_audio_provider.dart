@@ -21,21 +21,28 @@ final personalAudioRepositoryProvider = Provider<PersonalAudioRepository>(
 final personalAudioProvider =
     AsyncNotifierProvider<PersonalAudioNotifier, List<PersonalAudioEntry>>(
       PersonalAudioNotifier.new,
+      retry: (_, _) => null,
     );
 
 class PersonalAudioNotifier extends AsyncNotifier<List<PersonalAudioEntry>> {
   int _reloadGeneration = 0;
 
   @override
-  Future<List<PersonalAudioEntry>> build() =>
-      ref.watch(personalAudioRepositoryProvider).loadEntries();
+  Future<List<PersonalAudioEntry>> build() async {
+    final generation = ++_reloadGeneration;
+    final repo = ref.watch(personalAudioRepositoryProvider);
+    final entries = await repo.loadEntries();
+    if (!ref.mounted || generation != _reloadGeneration) {
+      return state.value ?? entries;
+    }
+    return entries;
+  }
 
   Future<void> _reload(PersonalAudioRepository repo) async {
     final generation = ++_reloadGeneration;
-    final entries = await repo.loadEntries();
-    if (generation == _reloadGeneration) {
-      state = AsyncData(entries);
-    }
+    final next = await AsyncValue.guard(repo.loadEntries);
+    if (!ref.mounted || generation != _reloadGeneration) return;
+    state = next;
   }
 
   Future<PersonalAudioEntry?> importTrack({
@@ -63,6 +70,7 @@ class PersonalAudioNotifier extends AsyncNotifier<List<PersonalAudioEntry>> {
 
   Future<void> refresh() async {
     final repo = ref.read(personalAudioRepositoryProvider);
+    state = const AsyncLoading();
     await _reload(repo);
   }
 }

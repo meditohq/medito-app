@@ -6304,7 +6304,7 @@ abstract class AppLocalizations {
   /// **'Medito is free because people who use it chip in. If it\'s become part of your routine, would you help keep it going?'**
   String get endScreenMilestoneBody;
 
-  /// Section heading for locally imported personal audio meditations in Downloads
+  /// Screen title and Settings row for locally imported personal audio meditations
   ///
   /// In en, this message translates to:
   /// **'Personal audio'**
@@ -6322,7 +6322,7 @@ abstract class AppLocalizations {
   /// **'Import audio'**
   String get importAudio;
 
-  /// Empty-state explanation inside the Personal audio section of Downloads
+  /// Empty-state explanation on the Personal audio screen
   ///
   /// In en, this message translates to:
   /// **'Import your own guided meditations (MP3, M4A, AAC, or WAV) to play them with Medito\'s player, background sounds, and stats.'**

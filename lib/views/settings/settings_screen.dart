@@ -20,6 +20,7 @@ import 'package:medito/views/home/widgets/bottom_sheet/row_item_widget.dart';
 import 'package:medito/views/settings/advanced_settings_screen.dart';
 import 'package:medito/views/settings/appearance_settings_screen.dart';
 import 'package:medito/views/settings/manage_defaults_screen.dart';
+import 'package:medito/views/settings/personal_audio_screen.dart';
 import 'package:medito/views/settings/health_sync_tile.dart';
 import 'package:medito/views/settings/widgets/account_section_widget.dart';
 import 'package:medito/views/settings/widgets/dnd_setting_tile.dart';
@@ -386,6 +387,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
             ...tiles(_sectionCustomisation, endsCard: false),
             if (_isHealthSyncAvailable) const HealthSyncTile(),
+            RowItemWidget(
+              icon: Icon(Icons.headphones_outlined, color: onSurface),
+              title: l10n.personalAudio,
+              onTap: () => push(const PersonalAudioScreen()),
+            ),
             RowItemWidget(
               icon: Icon(Icons.tune_rounded, color: onSurface),
               title: l10n.manageDefaults,

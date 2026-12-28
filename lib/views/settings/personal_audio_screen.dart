@@ -7,22 +7,34 @@ import 'package:medito/l10n/app_localizations.dart';
 import 'package:medito/models/personal_audio/personal_audio_track.dart';
 import 'package:medito/providers/personal_audio/personal_audio_provider.dart';
 import 'package:medito/providers/player/player_provider.dart';
+import 'package:medito/services/analytics/firebase_analytics_service.dart';
 import 'package:medito/utils/duration_extensions.dart';
 import 'package:medito/utils/session_origin.dart';
+import 'package:medito/views/home/widgets/header/home_header_widget.dart';
 import 'package:medito/views/player/player_view.dart';
+import 'package:medito/views/player/widgets/bottom_actions/single_back_action_bar.dart';
+import 'package:medito/widgets/adaptive/adaptive_page_body.dart';
 import 'package:medito/widgets/snackbar_widget.dart';
 
-/// Displays locally imported personal audio tracks inside Downloads → On phone.
-class PersonalAudioSection extends ConsumerStatefulWidget {
-  const PersonalAudioSection({super.key});
+/// Dedicated screen under Settings for importing, playing, renaming, and
+/// removing locally stored personal audio meditations.
+class PersonalAudioScreen extends ConsumerStatefulWidget {
+  const PersonalAudioScreen({super.key});
 
   @override
-  ConsumerState<PersonalAudioSection> createState() =>
-      _PersonalAudioSectionState();
+  ConsumerState<PersonalAudioScreen> createState() =>
+      _PersonalAudioScreenState();
 }
 
-class _PersonalAudioSectionState extends ConsumerState<PersonalAudioSection> {
+class _PersonalAudioScreenState extends ConsumerState<PersonalAudioScreen> {
+  final _analytics = FirebaseAnalyticsService();
   bool _importing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_analytics.logScreenView(screenName: 'PersonalAudioScreen'));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -30,86 +42,144 @@ class _PersonalAudioSectionState extends ConsumerState<PersonalAudioSection> {
     final entriesAsync = ref.watch(personalAudioProvider);
     final entries = entriesAsync.value ?? const <PersonalAudioEntry>[];
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(top: 8, bottom: 12),
-          child: Row(
-            children: [
-              Icon(
-                Icons.audio_file_outlined,
-                size: 20,
-                color: context.text.muted.bodySmall.color,
+    return Scaffold(
+      bottomNavigationBar: SingleBackButtonActionBar(
+        onBackPressed: () => Navigator.pop(context),
+      ),
+      body: AdaptivePageBody(
+        maxWidth: 760,
+        child: SafeArea(
+          child: CustomScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            slivers: [
+              SliverAppBar(
+                centerTitle: false,
+                automaticallyImplyLeading: false,
+                backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+                toolbarHeight: 56.0,
+                pinned: true,
+                floating: true,
+                elevation: 0.0,
+                title: HomeHeaderWidget(greeting: l10n.personalAudio),
+                actions: [
+                  if (entries.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: IconButton(
+                        tooltip: l10n.importAudio,
+                        constraints: const BoxConstraints(
+                          minWidth: 48,
+                          minHeight: 48,
+                        ),
+                        onPressed: _importing
+                            ? null
+                            : () => _importAudio(context),
+                        icon: _importing
+                            ? const SizedBox.square(
+                                dimension: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.add_rounded),
+                      ),
+                    ),
+                ],
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Semantics(
-                  header: true,
-                  child: Text(
-                    l10n.personalAudio,
-                    style: context.text.muted.bodySmall,
-                  ),
-                ),
-              ),
-              if (entries.isNotEmpty) ...[
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).cardColor,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Text(
-                    '${entries.length}',
-                    style: context.text.muted.caption,
-                  ),
-                ),
-                IconButton(
-                  tooltip: l10n.importAudio,
-                  onPressed: _importing ? null : () => _importAudio(context),
-                  icon: _importing
-                      ? const SizedBox.square(
-                          dimension: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.add_rounded),
-                ),
-              ],
+              ..._buildBodySlivers(context, l10n, entriesAsync, entries),
             ],
           ),
         ),
-        if (entriesAsync.isLoading && entries.isEmpty)
-          const SizedBox.shrink()
-        else if (entries.isEmpty)
-          _EmptyPersonalAudioCard(
-            importing: _importing,
-            onImport: () => _importAudio(context),
-          )
-        else ...[
-          for (final entry in entries)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: _PersonalAudioRow(
-                entry: entry,
-                onTap: () => _handleEntryTap(context, entry),
-                onRename: () => _renameEntry(context, entry),
-                onRemove: () => _confirmRemoveEntry(context, entry),
+      ),
+    );
+  }
+
+  List<Widget> _buildBodySlivers(
+    BuildContext context,
+    AppLocalizations l10n,
+    AsyncValue<List<PersonalAudioEntry>> entriesAsync,
+    List<PersonalAudioEntry> entries,
+  ) {
+    if (entriesAsync.isLoading && entries.isEmpty) {
+      return [
+        SliverFillRemaining(
+          hasScrollBody: false,
+          child: Center(
+            child: CircularProgressIndicator(semanticsLabel: l10n.loading),
+          ),
+        ),
+      ];
+    }
+
+    if (entriesAsync.hasError && entries.isEmpty) {
+      return [
+        SliverFillRemaining(
+          hasScrollBody: false,
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    l10n.someThingWentWrong,
+                    textAlign: TextAlign.center,
+                    style: context.text.bodySmall,
+                  ),
+                  const SizedBox(height: 16),
+                  FilledButton.tonal(
+                    onPressed: () =>
+                        ref.read(personalAudioProvider.notifier).refresh(),
+                    child: Text(l10n.retry),
+                  ),
+                ],
               ),
             ),
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Text(
-              l10n.personalAudioDeviceOnlyNotice,
-              style: context.text.muted.caption,
+          ),
+        ),
+      ];
+    }
+
+    if (entries.isEmpty) {
+      return [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+          sliver: SliverToBoxAdapter(
+            child: _EmptyPersonalAudioCard(
+              importing: _importing,
+              onImport: () => _importAudio(context),
             ),
           ),
-        ],
-      ],
-    );
+        ),
+      ];
+    }
+
+    return [
+      SliverPadding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+        sliver: SliverList.list(
+          children: [
+            for (final entry in entries)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: _PersonalAudioRow(
+                  entry: entry,
+                  onTap: () => _handleEntryTap(context, entry),
+                  onRename: () => _renameEntry(context, entry),
+                  onRemove: () => _confirmRemoveEntry(context, entry),
+                ),
+              ),
+            Padding(
+              padding: const EdgeInsets.only(top: 4, bottom: 8),
+              child: Text(
+                l10n.personalAudioDeviceOnlyNotice,
+                style: context.text.muted.caption,
+              ),
+            ),
+          ],
+        ),
+      ),
+    ];
   }
 
   Future<void> _importAudio(BuildContext context) async {
@@ -163,11 +233,16 @@ class _PersonalAudioSectionState extends ConsumerState<PersonalAudioSection> {
           _RenamePersonalAudioDialog(initialTitle: entry.track.title),
     );
     final trimmed = result?.trim();
-    if (!mounted || trimmed == null || trimmed.isEmpty) return;
+    if (!context.mounted || trimmed == null || trimmed.isEmpty) return;
     if (trimmed == entry.track.title) return;
-    await ref
-        .read(personalAudioProvider.notifier)
-        .renameTrack(entry.track.id, trimmed);
+    try {
+      await ref
+          .read(personalAudioProvider.notifier)
+          .renameTrack(entry.track.id, trimmed);
+    } catch (_) {
+      if (!context.mounted) return;
+      showSnackBar(context, AppLocalizations.of(context)!.someThingWentWrong);
+    }
   }
 
   Future<void> _confirmRemoveEntry(
@@ -178,6 +253,7 @@ class _PersonalAudioSectionState extends ConsumerState<PersonalAudioSection> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
+        scrollable: true,
         title: Text(l10n.removePersonalAudioTitle),
         content: Text(l10n.removePersonalAudioBody(entry.track.title)),
         actions: [
@@ -193,11 +269,16 @@ class _PersonalAudioSectionState extends ConsumerState<PersonalAudioSection> {
       ),
     );
     if (!context.mounted || confirmed != true) return;
-    await ref
-        .read(personalAudioProvider.notifier)
-        .deleteTrack(entry.track.id);
-    if (!context.mounted) return;
-    showSnackBar(context, l10n.personalAudioRemoved);
+    try {
+      await ref
+          .read(personalAudioProvider.notifier)
+          .deleteTrack(entry.track.id);
+      if (!context.mounted) return;
+      showSnackBar(context, l10n.personalAudioRemoved);
+    } catch (_) {
+      if (!context.mounted) return;
+      showSnackBar(context, l10n.someThingWentWrong);
+    }
   }
 
   static String _errorMessage(
@@ -224,29 +305,43 @@ class _EmptyPersonalAudioCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: Theme.of(context).cardColor,
+        color: theme.cardColor,
         borderRadius: BorderRadius.circular(20),
         border: Border.all(
-          color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.06),
+          color: theme.colorScheme.onSurface.withValues(alpha: 0.06),
         ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: theme.colorScheme.onSurface.withValues(alpha: 0.08),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              Icons.headphones_outlined,
+              size: 28,
+              color: theme.colorScheme.onSurface,
+            ),
+          ),
+          const SizedBox(height: 16),
           Text(
             l10n.personalAudioEmptyDescription,
             style: context.text.bodySmall,
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           Text(
             l10n.personalAudioDeviceOnlyNotice,
             style: context.text.muted.caption,
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 16),
           FilledButton.tonalIcon(
             onPressed: importing ? null : onImport,
             icon: importing
@@ -338,7 +433,7 @@ class _PersonalAudioRow extends StatelessWidget {
                           : context.text.bodySmall.copyWith(
                               color: theme.colorScheme.error,
                             ),
-                      maxLines: 1,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ],
@@ -398,14 +493,13 @@ class _RenamePersonalAudioDialogState
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     return AlertDialog(
+      scrollable: true,
       title: Text(l10n.renamePersonalAudio),
       content: TextField(
         controller: _controller,
         autofocus: true,
         textCapitalization: TextCapitalization.sentences,
-        decoration: InputDecoration(
-          hintText: l10n.personalAudioTitleHint,
-        ),
+        decoration: InputDecoration(hintText: l10n.personalAudioTitleHint),
         onSubmitted: (value) => Navigator.of(context).pop(value),
       ),
       actions: [
