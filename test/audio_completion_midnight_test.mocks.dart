@@ -47,20 +47,33 @@ class MockStatsService extends _i1.Mock implements _i3.StatsService {
   ) as _i4.Future<bool>);
 
   @override
-  _i4.Future<_i2.LocalAllStats> fetchAllStats() => (super.noSuchMethod(
-    Invocation.method(#fetchAllStats, []),
-    returnValue: _i4.Future<_i2.LocalAllStats>.value(
-      _FakeLocalAllStats_0(this, Invocation.method(#fetchAllStats, [])),
-    ),
-  ) as _i4.Future<_i2.LocalAllStats>);
+  _i4.Future<_i2.LocalAllStats> fetchAllStats({bool? requireServer = false}) =>
+      (super.noSuchMethod(
+        Invocation.method(#fetchAllStats, [], {#requireServer: requireServer}),
+        returnValue: _i4.Future<_i2.LocalAllStats>.value(
+          _FakeLocalAllStats_0(
+            this,
+            Invocation.method(#fetchAllStats, [], {
+              #requireServer: requireServer,
+            }),
+          ),
+        ),
+      ) as _i4.Future<_i2.LocalAllStats>);
 
   @override
-  _i4.Future<void> postStats(_i2.LocalAllStats? stats, {bool? force = false}) =>
-      (super.noSuchMethod(
-        Invocation.method(#postStats, [stats], {#force: force}),
-        returnValue: _i4.Future<void>.value(),
-        returnValueForMissingStub: _i4.Future<void>.value(),
-      ) as _i4.Future<void>);
+  _i4.Future<void> postStats(
+    _i2.LocalAllStats? stats, {
+    bool? force = false,
+    bool? requireUpload = false,
+  }) => (super.noSuchMethod(
+    Invocation.method(
+      #postStats,
+      [stats],
+      {#force: force, #requireUpload: requireUpload},
+    ),
+    returnValue: _i4.Future<void>.value(),
+    returnValueForMissingStub: _i4.Future<void>.value(),
+  ) as _i4.Future<void>);
 
   @override
   void setBackupServiceForTesting(_i5.StatsBackupService? backupService) =>

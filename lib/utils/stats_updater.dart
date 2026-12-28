@@ -242,7 +242,7 @@ Future<bool> _recordCompletion(
     final recordedHere = await statsManager.addAudioCompleted(
       newAudioCompleted,
       duration,
-      skipPost: true,
+      deferUpload: true,
     );
 
     // Recorded sessions should appear even while a server request is stalled.

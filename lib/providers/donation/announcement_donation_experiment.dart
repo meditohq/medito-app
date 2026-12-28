@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:uuid/uuid.dart';
 
 import 'package:medito/constants/strings/shared_preference_constants.dart';
 
@@ -65,6 +66,22 @@ class AnnouncementDonationExperiment {
   /// Stripe metadata / paywall URL key. Follows the `end_screen_inline_pay`
   /// convention so BigQuery can slice `paywall_source=announcement` by arm.
   static const paymentMetadataKey = experimentName;
+
+  /// A per-tap correlation ID shared by GA and Stripe when analytics is enabled.
+  static const tapIdMetadataKey = 'announcement_tap_id';
+
+  /// Assign the arm once per install and attribute this specific checkout to
+  /// its tap, even if the user's account changes before payment.
+  static Map<String, String> checkoutMetadata(SharedPreferences prefs) {
+    final arm = resolveVariant(prefs);
+    final analyticsEnabled =
+        prefs.getBool(SharedPreferenceConstants.analyticsFirebaseEnabled) ??
+        true;
+    return {
+      paymentMetadataKey: arm,
+      if (analyticsEnabled) tapIdMetadataKey: const Uuid().v4(),
+    };
+  }
 
   /// `{announcement_donation_native: A|B}` once assigned, else empty.
   /// Never assigns — call `resolveVariant` at CTA tap time if a value is

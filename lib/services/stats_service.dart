@@ -106,7 +106,7 @@ class StatsService {
     return now - lastSync < _minTimeBetweenRequests;
   }
 
-  Future<LocalAllStats> fetchAllStats() async {
+  Future<LocalAllStats> fetchAllStats({bool requireServer = false}) async {
     if (useMockBackend) {
       return await MockStatsBackend.getStats() ?? LocalAllStats.empty();
     }
@@ -118,6 +118,7 @@ class StatsService {
         _prefs.getBool(SharedPreferenceConstants.isLoggedIn) ?? false;
     if (!isLoggedIn) {
       dev.log('StatsService: User not logged in, skipping stats fetch');
+      if (requireServer) throw StateError('Stats download requires an account');
       return LocalAllStats.empty();
     }
 
@@ -130,7 +131,8 @@ class StatsService {
       var stats = LocalAllStats.fromAllStats(serverStats);
 
       // If the stats are empty, try to restore from backup
-      if (stats.totalTracksCompleted == 0 &&
+      if (!requireServer &&
+          stats.totalTracksCompleted == 0 &&
           (stats.audioCompleted?.isEmpty ?? true)) {
         dev.log('StatsService: Server returned empty stats, checking backup');
         var userId = _prefs.getString(SharedPreferenceConstants.userId) ?? '';
@@ -145,6 +147,7 @@ class StatsService {
       return stats;
     } catch (e) {
       dev.log('StatsService: Failed to fetch stats: $e');
+      if (requireServer) rethrow;
 
       // Try to restore from backup on error
       var userId = _prefs.getString(SharedPreferenceConstants.userId) ?? '';
@@ -166,7 +169,11 @@ class StatsService {
   /// the exception, so that path passes [force] and the empty history becomes
   /// the server copy. The local backup is written with the same intent, or a
   /// restore would bring the deleted session back.
-  Future<void> postStats(LocalAllStats stats, {bool force = false}) async {
+  Future<void> postStats(
+    LocalAllStats stats, {
+    bool force = false,
+    bool requireUpload = false,
+  }) async {
     if (useMockBackend) {
       await MockStatsBackend.saveStats(stats);
       dev.log('MockStatsService: Saved stats locally');
@@ -176,6 +183,7 @@ class StatsService {
     // Don't push if stats are empty, unless the caller asked for it
     if (!force && stats.audioCompleted?.isEmpty == true) {
       dev.log('StatsService: No stats to post, skipping');
+      if (requireUpload) throw StateError('There are no stats to upload');
       return;
     }
 
@@ -184,6 +192,7 @@ class StatsService {
         _prefs.getBool(SharedPreferenceConstants.isLoggedIn) ?? false;
     if (!isLoggedIn) {
       dev.log('StatsService: User not logged in, skipping stats post');
+      if (requireUpload) throw StateError('Stats upload requires an account');
       return;
     }
 
@@ -217,6 +226,7 @@ class StatsService {
         dev.log('StatsService: Attempting backup again after post failure');
         await _backupService.backupStats(stats, userId, force: force);
       }
+      if (requireUpload) rethrow;
     }
   }
 
