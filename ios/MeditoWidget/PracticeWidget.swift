@@ -28,8 +28,8 @@ struct PracticeProvider: TimelineProvider {
     }
 }
 
-/// Lock Screen widgets are drawn in a single tint chosen by the system, so everything here is
-/// `.primary` at varying opacity rather than the app palette.
+/// Lock Screen widgets use the system tint. Primary labels use the full tint, while
+/// activity indicators use opacity to distinguish their states.
 @available(iOSApplicationExtension 16.0, *)
 struct PracticeWidgetView: View {
     @Environment(\.widgetFamily) var family
@@ -124,16 +124,16 @@ struct PracticeWidgetView: View {
                     .monospacedDigit()
                 if data.showsStreak {
                     Text(unit)
-                        .font(.googleSans(14, .medium))
-                        .foregroundStyle(.secondary)
+                        .font(.googleSans(14, .semibold))
+                        .foregroundStyle(.primary)
                 }
                 Spacer(minLength: 4)
                 // Nothing else on the Lock Screen says which app this is.
                 Image(decorative: "MeditoLogo")
                     .resizable()
                     .scaledToFit()
-                    .frame(height: 9)
-                    .foregroundStyle(.secondary)
+                    .frame(height: 10)
+                    .foregroundStyle(.primary)
                     .alignmentGuide(.firstTextBaseline) { $0[.bottom] }
             }
             .lineLimit(1)
@@ -174,8 +174,8 @@ private struct AccessoryWeek: View {
             ForEach(days, id: \.self) { day in
                 VStack(spacing: 2) {
                     Text(weekdayLetter(day))
-                        .font(.googleSans(10, .semibold))
-                        .foregroundStyle(.secondary)
+                        .font(.googleSans(10, .bold))
+                        .foregroundStyle(.primary)
                     dot(for: day).frame(width: dotSize, height: dotSize)
                 }
                 .frame(maxWidth: .infinity)
