@@ -22,6 +22,12 @@ import 'package:webview_flutter_platform_interface/webview_flutter_platform_inte
 import '../helpers/fake_webview_platform.dart';
 import 'dart:convert';
 
+const _campaignMetadata = {
+  'utm_campaign': 'support_medito_june_copy_v1',
+  'announcement_donation_native': 'B',
+  'announcement_tap_id': '268fd802-4a43-4fd8-86cb-992718915752',
+};
+
 class _Auth implements AuthRepository {
   @override
   User get currentUser => User(id: 'test-user', email: 'donor@example.invalid');
@@ -255,9 +261,7 @@ void main() {
           supportedLocales: AppLocalizations.supportedLocales,
           home: webSource == null
               ? const SupporterDonationScreen(
-                  campaignMetadata: {
-                    'utm_campaign': 'support_medito_june_copy_v1',
-                  },
+                  campaignMetadata: _campaignMetadata,
                 )
               : WebViewDonationScreen(source: webSource),
         ),
@@ -494,9 +498,7 @@ void main() {
         expect(request['source'], 'announcement');
         expect(request['experiment_id'], 'existing_ladder_test');
         expect(request['variant'], 'B');
-        expect(request['campaign'], {
-          'utm_campaign': 'support_medito_june_copy_v1',
-        });
+        expect(request['campaign'], _campaignMetadata);
       }
       await tester.pump(const Duration(seconds: 6));
       await tester.pumpWidget(const SizedBox());
@@ -557,6 +559,7 @@ void main() {
         );
         expect(screen.useNativePaymentSheet, isTrue);
         expect(screen.showImmediateCloseButton, isTrue);
+        expect(screen.campaignMetadata, _campaignMetadata);
         expect(
           web.controller.loaded!.queryParameters['isInAppPaymentAvailable'],
           ['setup', 'methods'].contains(reason) ? 'false' : 'true',
@@ -565,16 +568,17 @@ void main() {
           web.controller.loaded!.queryParameters['source'],
           'announcement',
         );
-        expect(
-          web.controller.loaded!.queryParameters['utm_campaign'],
-          'support_medito_june_copy_v1',
-        );
+        for (final entry in _campaignMetadata.entries) {
+          expect(
+            web.controller.loaded!.queryParameters,
+            containsPair(entry.key, entry.value),
+          );
+        }
         expect(payments.requests, isEmpty);
         // The web page can still use the native sheet when it is available.
         web.controller.channel!.onMessageReceived(
           const JavaScriptMessage(
-            message:
-                '{"type":"paywall_payment_request","amount":700,"frequency":"monthly"}',
+            message: '{"type":"paywall_payment_request","amount":700,"frequency":"monthly"}',
           ),
         );
         await tester.pumpAndSettle();
@@ -667,8 +671,7 @@ void main() {
         );
         web.controller.channel!.onMessageReceived(
           const JavaScriptMessage(
-            message:
-                '{"type":"paywall_payment_request","amount":700,"frequency":"monthly"}',
+            message: '{"type":"paywall_payment_request","amount":700,"frequency":"monthly"}',
           ),
         );
         await tester.pumpAndSettle();
