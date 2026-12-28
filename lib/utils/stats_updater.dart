@@ -241,13 +241,13 @@ Future<bool> _recordCompletion(
     final recordedHere = await statsManager.addAudioCompleted(
       newAudioCompleted,
       duration,
-      skipPost: true,
+      deferUpload: true,
     );
 
     // Recorded sessions should appear even while a server request is stalled.
     await _refreshStatsAndUpNext();
     unawaited(
-      statsManager.flushPendingPost().catchError((Object error) {
+      statsManager.sync().catchError((Object error) {
         AppLogger.w('STATS', 'Completed session upload deferred: $error');
       }),
     );
