@@ -41,6 +41,22 @@ void main() {
   });
 
   group('fetchAllStats', () {
+    test(
+      'a required server fetch surfaces errors without using a backup',
+      () async {
+        final error = Exception('offline');
+        when(mockHttpApiService.getRequest(HTTPConstants.allStats))
+            .thenThrow(error);
+
+        await expectLater(
+          statsService.fetchAllStats(requireServer: true),
+          throwsA(same(error)),
+        );
+
+        verifyNever(mockBackupService.getLatestBackup(any));
+      },
+    );
+
     test('should return stats from server when available', () async {
       // Arrange
       final timestamp = DateTime.now().millisecondsSinceEpoch;
@@ -205,6 +221,26 @@ void main() {
   });
 
   group('postStats', () {
+    test(
+      'a required upload surfaces failures even with a local backup',
+      () async {
+        final stats = LocalAllStats.empty().copyWith(
+          audioCompleted: [LocalAudioCompleted(id: 'download', timestamp: 1)],
+          totalTracksCompleted: 1,
+        );
+        final error = Exception('offline');
+        when(mockBackupService.backupStats(any, any))
+            .thenAnswer((_) async => true);
+        when(mockHttpApiService.postRequest(any, body: anyNamed('body')))
+            .thenThrow(error);
+
+        await expectLater(
+          statsService.postStats(stats, requireUpload: true),
+          throwsA(same(error)),
+        );
+      },
+    );
+
     test('should backup stats before posting to server', () async {
       // Arrange
       final stats = LocalAllStats(

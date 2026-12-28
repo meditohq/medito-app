@@ -488,7 +488,7 @@ class WatchCompletionSync {
             timestamp: session['statsTimestamp'] as int? ?? timestamp,
           ),
           duration,
-          skipPost: true,
+          deferUpload: true,
           timestampIsNormalized: session['statsTimestamp'] is int,
         );
         savedAny = true;
