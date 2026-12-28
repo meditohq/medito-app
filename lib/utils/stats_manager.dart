@@ -323,8 +323,9 @@ class StatsManager {
         }) ??
         false;
 
-    // If remote stats contain recent dummy data, prefer remote data completely
-    if (hasRecentDummyTracks) {
+    // Keep saved completions during retries, even when the server has a recent
+    // manual stats adjustment that would normally replace the local history.
+    if (hasRecentDummyTracks && !_pendingUpload) {
       //dev.log
       //'StatsManager: Remote stats contain recent dummy data, using remote stats only');
       _allStats = remoteStats.copyWith(

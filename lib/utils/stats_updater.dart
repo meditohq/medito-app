@@ -247,7 +247,7 @@ Future<bool> _recordCompletion(
     // Recorded sessions should appear even while a server request is stalled.
     await _refreshStatsAndUpNext();
     unawaited(
-      statsManager.sync().catchError((Object error) {
+      statsManager.flushPendingPost().catchError((Object error) {
         AppLogger.w('STATS', 'Completed session upload deferred: $error');
       }),
     );

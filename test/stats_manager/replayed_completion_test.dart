@@ -213,8 +213,6 @@ void main() {
     test('a completed session is saved while the upload is stalled', () async {
       final upload = Completer<void>();
       final uploadStarted = Completer<void>();
-      when(mockStatsService.fetchAllStats(requireServer: true))
-          .thenAnswer((_) async => LocalAllStats.empty());
       when(mockStatsService.postStats(any, requireUpload: true))
           .thenAnswer((_) {
             uploadStarted.complete();
@@ -310,6 +308,45 @@ void main() {
         await restartProcess();
         await statsManager.sync();
         verifyNever(mockStatsService.postStats(any, requireUpload: true));
+      },
+    );
+
+    test(
+      'retry keeps the saved completion after a remote stats adjustment',
+      () async {
+        final recorded = LocalAudioCompleted(
+          id: trackId,
+          timestamp: completedAt.millisecondsSinceEpoch,
+        );
+        statsManager.setStatsForTesting(LocalAllStats.empty());
+        await statsManager.addAudioCompleted(
+          recorded,
+          durationMs,
+          deferUpload: true,
+        );
+        final adjustment = LocalAudioCompleted(
+          id: 'dummy-track-edit',
+          timestamp: completedAt.millisecondsSinceEpoch,
+        );
+        when(mockStatsService.fetchAllStats(requireServer: true)).thenAnswer(
+          (_) async => LocalAllStats.empty().copyWith(
+            audioCompleted: [adjustment],
+            totalTracksCompleted: 1,
+            updated: adjustment.timestamp,
+          ),
+        );
+
+        await statsManager.sync();
+
+        final uploaded =
+            verify(mockStatsService.postStats(captureAny, requireUpload: true))
+                    .captured
+                    .single
+                as LocalAllStats;
+        expect(
+          uploaded.audioCompleted!.map((session) => session.id),
+          unorderedEquals([trackId, adjustment.id]),
+        );
       },
     );
 
