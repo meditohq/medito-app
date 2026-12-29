@@ -695,13 +695,19 @@ void main() {
         setupFailure: true,
       );
       final prefs = await SharedPreferences.getInstance();
-      void send(String status) => web.controller.channel!.onMessageReceived(
+      void send(
+        String status, {
+        String intentId = 'pi_test',
+        String frequency = 'yearly',
+      }) => web.controller.channel!.onMessageReceived(
         JavaScriptMessage(
           message: jsonEncode({
             'type': 'web_payment_succeeded',
             'status': status,
-            'payment_intent_id': 'pi_test',
-            'frequency': 'yearly',
+            'payment_intent_id': intentId,
+            'frequency': frequency,
+            'amount': 1250,
+            'currency': 'eur',
           }),
         ),
       );
@@ -731,6 +737,22 @@ void main() {
           SharedPreferenceConstants.lastSuccessfulDonationFrequency,
         ),
         'yearly',
+      );
+      send('succeeded', frequency: 'monthly');
+      await tester.pumpAndSettle();
+      expect(
+        prefs.getString(
+          SharedPreferenceConstants.lastSuccessfulDonationFrequency,
+        ),
+        'yearly',
+      );
+      send('succeeded', intentId: 'pi_test2', frequency: 'monthly');
+      await tester.pumpAndSettle();
+      expect(
+        prefs.getString(
+          SharedPreferenceConstants.lastSuccessfulDonationFrequency,
+        ),
+        'monthly',
       );
       await tester.pumpWidget(const SizedBox());
     },

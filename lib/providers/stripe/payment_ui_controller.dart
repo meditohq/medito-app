@@ -4,7 +4,6 @@ import 'package:medito/models/stripe/payment_error_model.dart';
 import 'package:medito/models/stripe/payment_intent_model.dart';
 import 'package:medito/models/stripe/payment_method_model.dart' as local_models;
 import 'package:medito/providers/stripe/payment_providers.dart';
-import 'package:medito/utils/currency.dart';
 import 'package:medito/utils/logger.dart';
 import 'package:medito/widgets/snackbar_widget.dart';
 import 'package:medito/views/donation/donation_success_sheet.dart';
@@ -273,38 +272,16 @@ class PaymentUIController extends _$PaymentUIController {
     final method = paymentMethodAnalyticsName(paymentMethod);
     await result.when<Future<void>>(
       success: (paymentIntentId, amount, currency) async {
-        // Track successful donation
-        final donationEventName = frequency == 'monthly'
-            ? AnalyticsEventConstants.donationMonthly
-            : frequency == 'yearly'
-            ? AnalyticsEventConstants.donationYearly
-            : AnalyticsEventConstants.donationOnetime;
-
-        FirebaseAnalyticsService().logEvent(
-          name: donationEventName,
-          parameters: {
-            AnalyticsEventConstants.paramAmount: amount.toDouble(),
-            AnalyticsEventConstants.paramDonationCurrency: currency,
-            // GA4's standard value/currency (major units, ISO code), which
-            // Google Ads reads when these events are imported as conversions.
-            AnalyticsEventConstants.paramValue: currencyAmountToUnits(
-              amount,
-              currency,
-            ),
-            AnalyticsEventConstants.paramCurrency: currency.toUpperCase(),
-            AnalyticsEventConstants.paramPaymentMethod: method,
-            AnalyticsEventConstants.paramPaywallId: paywallId ?? 'unknown',
-            AnalyticsEventConstants.paramMeditoUserId: userId ?? 'unknown',
-            AnalyticsEventConstants.paramPaywallSource:
-                paywallSource ?? 'unknown',
-            AnalyticsEventConstants.paramVariantId: variantId ?? 'unknown',
-            AnalyticsEventConstants.paramExperimentId:
-                experimentId ?? 'unknown',
-            // Same slug under the legacy key so existing BigQuery readout
-            // queries keyed on experiment_name keep working across arms.
-            AnalyticsEventConstants.paramExperimentName:
-                experimentId ?? 'unknown',
-          },
+        FirebaseAnalyticsService().logSuccessfulDonation(
+          frequency: frequency,
+          amount: amount,
+          currency: currency,
+          paymentMethod: method,
+          paywallId: paywallId,
+          userId: userId,
+          paywallSource: paywallSource,
+          variantId: variantId,
+          experimentId: experimentId,
         );
 
         // Meta donation events (all revenue in cents)
