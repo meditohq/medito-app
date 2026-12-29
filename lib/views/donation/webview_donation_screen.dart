@@ -73,6 +73,7 @@ class _WebViewDonationScreenState extends ConsumerState<WebViewDonationScreen> {
   bool _hasLoadError = false;
   bool _isProcessingPayment = false;
   bool _didDonate = false;
+  final _recordedWebPaymentIds = <String>{};
   bool _nativeSheetAvailable = false;
   bool _nativeSheetFailed = false;
   bool _presentedLogged = false;
@@ -419,20 +420,23 @@ class _WebViewDonationScreenState extends ConsumerState<WebViewDonationScreen> {
   }
 
   Future<void> _handleWebPaymentSucceeded(Map<String, dynamic> data) async {
-    if (_nativeSheetAvailable || _didDonate || data['status'] != 'succeeded') {
+    if (_nativeSheetAvailable || data['status'] != 'succeeded') {
       return;
     }
     final id = data['payment_intent_id'];
     final frequency = data['frequency'];
+    final amount = data['amount'];
+    final currency = data['currency'];
     if (id is! String ||
         !RegExp(r'^pi_[A-Za-z0-9]+$').hasMatch(id) ||
+        frequency is! String ||
         !['one_time', 'monthly', 'yearly'].contains(frequency)) {
       return;
     }
     final current = Uri.tryParse(await _controller.currentUrl() ?? '');
     final expected = Uri.parse(paywallFormUrl);
     if (!mounted ||
-        _didDonate ||
+        _nativeSheetAvailable ||
         current == null ||
         current.scheme != expected.scheme ||
         current.authority != expected.authority ||
@@ -442,12 +446,28 @@ class _WebViewDonationScreenState extends ConsumerState<WebViewDonationScreen> {
                 current.path.replaceFirst(RegExp(r'/$'), '') == '/paywall')) {
       return;
     }
+    if (!_recordedWebPaymentIds.add(id)) return;
     _didDonate = true;
+    // Older paywall pages can still record supporter status while the bridge
+    // rolls out. Log a valued event only when Stripe's amount and currency arrive.
+    if (amount is int && currency is String) {
+      unawaited(
+        FirebaseAnalyticsService().logSuccessfulDonation(
+          frequency: frequency,
+          amount: amount,
+          currency: currency,
+          paymentMethod: 'web_checkout',
+          paywallId: _paywallId,
+          userId: _capturedUserId,
+          paywallSource: widget.source,
+          variantId: _variantId,
+          experimentId: _experimentId,
+        ),
+      );
+    }
     await ref
         .read(donationSnoozeProvider.notifier)
-        .recordDonationSuccess(
-          frequency == 'one_time' ? 'onetime' : frequency as String,
-        );
+        .recordDonationSuccess(frequency == 'one_time' ? 'onetime' : frequency);
   }
 
   Future<void> _handlePaymentRequest(Map<String, dynamic> data) async {

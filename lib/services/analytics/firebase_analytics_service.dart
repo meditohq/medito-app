@@ -7,6 +7,7 @@ import 'package:medito/providers/donation/supporter_appeal_experiment.dart';
 import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:flutter/foundation.dart';
 import 'package:medito/constants/http/http_constants.dart';
+import 'package:medito/utils/currency.dart';
 import 'package:medito/utils/logger.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:app_tracking_transparency/app_tracking_transparency.dart';
@@ -485,6 +486,52 @@ class FirebaseAnalyticsService {
       logEvent(name: event, parameters: params),
       MetaSdkService.instance.logEvent(event, params),
     ]);
+  }
+
+  /// Log a confirmed donation using the amount and currency returned by Stripe.
+  Future<void> logSuccessfulDonation({
+    required String frequency,
+    required int amount,
+    required String currency,
+    required String paymentMethod,
+    String? paywallId,
+    String? userId,
+    String? paywallSource,
+    String? variantId,
+    String? experimentId,
+  }) async {
+    final event = switch (frequency) {
+      'monthly' => AnalyticsEventConstants.donationMonthly,
+      'yearly' => AnalyticsEventConstants.donationYearly,
+      'one_time' || 'onetime' => AnalyticsEventConstants.donationOnetime,
+      _ => null,
+    };
+    if (event == null ||
+        amount <= 0 ||
+        !RegExp(r'^[A-Za-z]{3}$').hasMatch(currency)) {
+      return;
+    }
+
+    await logEvent(
+      name: event,
+      parameters: {
+        AnalyticsEventConstants.paramAmount: amount.toDouble(),
+        AnalyticsEventConstants.paramDonationCurrency: currency,
+        // Google Ads imports GA4's standard amount in major units and ISO code.
+        AnalyticsEventConstants.paramValue: currencyAmountToUnits(
+          amount,
+          currency,
+        ),
+        AnalyticsEventConstants.paramCurrency: currency.toUpperCase(),
+        AnalyticsEventConstants.paramPaymentMethod: paymentMethod,
+        AnalyticsEventConstants.paramPaywallId: paywallId ?? 'unknown',
+        AnalyticsEventConstants.paramMeditoUserId: userId ?? 'unknown',
+        AnalyticsEventConstants.paramPaywallSource: paywallSource ?? 'unknown',
+        AnalyticsEventConstants.paramVariantId: variantId ?? 'unknown',
+        AnalyticsEventConstants.paramExperimentId: experimentId ?? 'unknown',
+        AnalyticsEventConstants.paramExperimentName: experimentId ?? 'unknown',
+      },
+    );
   }
 
   /// Log an event to Firebase Analytics
