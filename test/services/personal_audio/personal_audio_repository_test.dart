@@ -242,8 +242,14 @@ void main() {
         ..writeAsBytesSync(const [5, 6, 7, 8]);
       final unplayable = File('${tempDir.path}/corrupt_clip.wav')
         ..writeAsBytesSync(const [9, 9, 9]);
+      final twoHoursAgo = DateTime.fromMillisecondsSinceEpoch(
+        nowMs - const Duration(hours: 2).inMilliseconds,
+        isUtc: true,
+      );
+      unplayable.setLastModifiedSync(twoHoursAgo);
       final stalePart = File('${tempDir.path}/aborted.part.mp3')
         ..writeAsBytesSync(const [0, 1]);
+      stalePart.setLastModifiedSync(twoHoursAgo);
       final indexFile = File('${tempDir.path}/index.json')
         ..writeAsStringSync('{not valid json');
 
@@ -277,11 +283,23 @@ void main() {
       final rebuiltJson = jsonDecode(indexFile.readAsStringSync()) as Map;
       expect((rebuiltJson['tracks'] as List).length, 2);
 
-      // Saved audio files are intact; unplayable & .part files did not break recovery.
+      // Stale .part staging file is swept, while an older saved audio file that
+      // failed probing is NEVER deleted and is re-adopted once probing succeeds.
       expect(savedFirst.existsSync(), isTrue);
       expect(savedSecond.existsSync(), isTrue);
+      expect(stalePart.existsSync(), isFalse);
       expect(unplayable.existsSync(), isTrue);
-      expect(stalePart.existsSync(), isTrue);
+
+      prober.onProbe = (path) {
+        if (path.endsWith('corrupt_clip.wav')) return const Duration(minutes: 4);
+        return const Duration(minutes: 10);
+      };
+      final afterReprobe = await repo.loadEntries();
+      expect(afterReprobe.length, 3);
+      expect(
+        afterReprobe.map((e) => e.track.fileName),
+        unorderedEquals(['saved_1.mp3', 'saved_2.m4a', 'corrupt_clip.wav']),
+      );
 
       // Subsequent imports succeed cleanly on top of the recovered index.
       prober.onProbe = null;
@@ -298,7 +316,27 @@ void main() {
       final imported = await repo.importTrack();
       expect(imported, isNotNull);
       expect(imported!.track.title, 'fresh session');
-      expect((await buildRepo().loadEntries()).length, 3);
+      expect((await buildRepo().loadEntries()).length, 4);
+
+      // Explicit deletion clears any quarantined index.json.corrupt so deleted
+      // private titles do not linger on disk.
+      await repo.deleteTrack(imported.track.id);
+      expect(quarantine.existsSync(), isFalse);
+    },
+  );
+
+  test(
+    'deleteTrack removes matching saved audio file even when index recovery skipped it on probe failure',
+    () async {
+      final unprobeable = File('${tempDir.path}/target_42.m4a')
+        ..writeAsBytesSync(const [1, 2, 3]);
+      File('${tempDir.path}/index.json').writeAsStringSync('{corrupt');
+      prober.result = null;
+
+      final repo = buildRepo();
+      await repo.deleteTrack('target_42');
+      expect(unprobeable.existsSync(), isFalse);
+      expect(File('${tempDir.path}/index.json.corrupt').existsSync(), isFalse);
     },
   );
 

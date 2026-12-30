@@ -166,7 +166,14 @@ class _PlayerViewState extends ConsumerState<PlayerView> {
       // The native service must be ready before restoring background audio.
       if (mounted && !_isClosing) unawaited(_initializePlayer());
     } catch (e, st) {
-      AppLogger.e('PLAYER', 'Failed to start playback', e, st);
+      if (request.isPersonalAudio) {
+        AppLogger.e(
+          'PLAYER',
+          'Failed to start personal audio playback: ${e.runtimeType}',
+        );
+      } else {
+        AppLogger.e('PLAYER', 'Failed to start playback', e, st);
+      }
       if (mounted) setState(() => _startFailed = true);
     }
   }

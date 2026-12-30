@@ -62,14 +62,20 @@ class PersonalAudioRepository {
   String _childPath(String dir, String leaf) =>
       '$dir${Platform.pathSeparator}$leaf';
 
-  /// Loads all saved personal audio entries, ordered newest first, and sweeps
-  /// any stale `.part` staging files or orphaned audio copies left by a crash.
+  /// Loads all saved personal audio entries, ordered newest first, adopts any
+  /// unindexed saved audio files that can be decoded, and sweeps stale `.part`
+  /// staging files left by an aborted import.
   Future<List<PersonalAudioEntry>> loadEntries({
     String fallbackTitle = defaultFallbackTitle,
   }) => _enqueue(() async {
     final dir = await _storageDir();
-    final tracks = await _readIndexOrRecover(dir, fallbackTitle: fallbackTitle);
-    await _cleanupStaleAndOrphanFiles(dir, tracks);
+    var tracks = await _readIndexOrRecover(dir, fallbackTitle: fallbackTitle);
+    tracks = await _adoptUnindexedAudioFiles(
+      dir,
+      tracks,
+      fallbackTitle: fallbackTitle,
+    );
+    await _cleanupStalePartFiles(dir);
     tracks.sort((a, b) => b.addedAtMs.compareTo(a.addedAtMs));
     return [
       for (final track in tracks)
@@ -112,6 +118,7 @@ class PersonalAudioRepository {
     }
 
     File? committedFile;
+    String? committedInFlightPath;
     try {
       if (ext == null) {
         throw const PersonalAudioException(
@@ -142,7 +149,8 @@ class PersonalAudioRepository {
         throw const PersonalAudioException(PersonalAudioErrorCode.copyFailed);
       }
       final finalPath = _childPath(dir, fileName);
-      _inFlightPaths.add(File(finalPath).absolute.path);
+      committedInFlightPath = File(finalPath).absolute.path;
+      _inFlightPaths.add(committedInFlightPath);
       committedFile = await stagedFile.rename(finalPath);
 
       final track = PersonalAudioTrack(
@@ -183,8 +191,8 @@ class PersonalAudioRepository {
       if (stagedFile != null) {
         _inFlightPaths.remove(stagedFile.path);
       }
-      if (committedFile != null) {
-        _inFlightPaths.remove(committedFile.absolute.path);
+      if (committedInFlightPath != null) {
+        _inFlightPaths.remove(committedInFlightPath);
       }
     }
   }
@@ -237,8 +245,21 @@ class PersonalAudioRepository {
         }
       }
       final target = removed;
+      final filesToDelete = <File>[];
       if (target != null && isValidStoredPersonalAudioFileName(target.fileName)) {
-        final audioFile = File(_childPath(dir, target.fileName));
+        filesToDelete.add(File(_childPath(dir, target.fileName)));
+      } else {
+        // Fallback when the track was missing from a rebuilt index (e.g., an
+        // earlier probe failure skipped it): match saved files by exact stem.
+        await for (final entry in _listCandidateFiles(dir)) {
+          if (!isValidStoredPersonalAudioFileName(entry.leaf)) continue;
+          final dot = entry.leaf.lastIndexOf('.');
+          if (dot > 0 && entry.leaf.substring(0, dot) == id) {
+            filesToDelete.add(entry.file);
+          }
+        }
+      }
+      for (final audioFile in filesToDelete) {
         if (audioFile.existsSync()) {
           try {
             await audioFile.delete();
@@ -250,6 +271,9 @@ class PersonalAudioRepository {
         }
       }
       await _writeIndexAtomically(dir, remaining);
+      // Drop any quarantined corrupt index so removed private titles do not
+      // outlive explicit user deletion.
+      await _safeDelete(File(_childPath(dir, corruptIndexFileName)));
     });
   }
 
@@ -349,6 +373,65 @@ class PersonalAudioRepository {
     }
   }
 
+  Future<List<PersonalAudioTrack>> _adoptUnindexedAudioFiles(
+    String dirPath,
+    List<PersonalAudioTrack> existingTracks, {
+    required String fallbackTitle,
+  }) async {
+    final indexedNames = {for (final t in existingTracks) t.fileName};
+    final effectiveFallback = fallbackTitle.trim().isEmpty
+        ? defaultFallbackTitle
+        : fallbackTitle.trim();
+    final adopted = <PersonalAudioTrack>[];
+
+    await for (final entry in _listCandidateFiles(dirPath)) {
+      if (indexedNames.contains(entry.leaf)) continue;
+      final track = await _tryBuildTrackFromFile(
+        entry.file,
+        entry.leaf,
+        effectiveFallback: effectiveFallback,
+      );
+      if (track != null) {
+        adopted.add(track);
+      }
+    }
+
+    if (adopted.isEmpty) return existingTracks;
+    final merged = [...existingTracks, ...adopted];
+    try {
+      await _writeIndexAtomically(dirPath, merged);
+    } catch (_) {
+      // Return merged entries in memory even if persisting the adoption fails.
+    }
+    return merged;
+  }
+
+  Future<PersonalAudioTrack?> _tryBuildTrackFromFile(
+    File file,
+    String leaf, {
+    required String effectiveFallback,
+  }) async {
+    if (!isValidStoredPersonalAudioFileName(leaf)) return null;
+    try {
+      final stat = await file.stat();
+      if (stat.size <= 0 || stat.size > kMaxPersonalAudioFileBytes) return null;
+      final duration = await durationProber.probeDuration(file.path);
+      if (duration == null || duration <= Duration.zero) return null;
+      final dot = leaf.lastIndexOf('.');
+      final id = dot > 0 ? leaf.substring(0, dot) : leaf;
+      if (id.isEmpty) return null;
+      return PersonalAudioTrack(
+        id: id,
+        title: effectiveFallback,
+        fileName: leaf,
+        durationMs: duration.inMilliseconds,
+        addedAtMs: stat.modified.toUtc().millisecondsSinceEpoch,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<List<PersonalAudioTrack>> _rebuildTracksFromSavedFiles(
     String dirPath, {
     required String fallbackTitle,
@@ -359,28 +442,13 @@ class PersonalAudioRepository {
     final recovered = <PersonalAudioTrack>[];
 
     await for (final entry in _listCandidateFiles(dirPath)) {
-      final leaf = entry.leaf;
-      if (!isValidStoredPersonalAudioFileName(leaf)) continue;
-
-      try {
-        final stat = await entry.file.stat();
-        if (stat.size <= 0 || stat.size > kMaxPersonalAudioFileBytes) continue;
-        final duration = await durationProber.probeDuration(entry.file.path);
-        if (duration == null || duration <= Duration.zero) continue;
-        final dot = leaf.lastIndexOf('.');
-        final id = dot > 0 ? leaf.substring(0, dot) : leaf;
-        if (id.isEmpty) continue;
-        recovered.add(
-          PersonalAudioTrack(
-            id: id,
-            title: effectiveFallback,
-            fileName: leaf,
-            durationMs: duration.inMilliseconds,
-            addedAtMs: stat.modified.toUtc().millisecondsSinceEpoch,
-          ),
-        );
-      } catch (_) {
-        // Skip unreadable individual files so one bad file does not block recovery.
+      final track = await _tryBuildTrackFromFile(
+        entry.file,
+        entry.leaf,
+        effectiveFallback: effectiveFallback,
+      );
+      if (track != null) {
+        recovered.add(track);
       }
     }
 
@@ -405,11 +473,12 @@ class PersonalAudioRepository {
     await tmpFile.rename(indexFile.path);
   }
 
-  Future<void> _cleanupStaleAndOrphanFiles(
-    String dirPath,
-    List<PersonalAudioTrack> indexedTracks,
-  ) async {
-    final indexedNames = {for (final t in indexedTracks) t.fileName};
+  /// Removes stale `.part` staging files left by aborted imports.
+  ///
+  /// Never deletes committed audio files: if a saved file was temporarily
+  /// unprobeable during index recovery, leaving it intact lets a later load
+  /// re-adopt it rather than causing irreversible data loss.
+  Future<void> _cleanupStalePartFiles(String dirPath) async {
     final cutoff = _clock().toUtc().subtract(_stalePartMaxAge);
     await for (final entry in _listCandidateFiles(dirPath)) {
       final leaf = entry.leaf;
@@ -419,10 +488,7 @@ class PersonalAudioRepository {
         continue;
       }
       final isPart = leaf.contains('.part.') || leaf.endsWith('.part');
-      final isOrphanAudio =
-          isValidStoredPersonalAudioFileName(leaf) &&
-          !indexedNames.contains(leaf);
-      if (!isPart && !isOrphanAudio) continue;
+      if (!isPart) continue;
       try {
         final modified = (await entry.file.stat()).modified.toUtc();
         if (modified.isBefore(cutoff)) {
