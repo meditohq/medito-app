@@ -1,6 +1,11 @@
 Unreleased
 -
 
+2612.29.0
+- [ios] Improved Lock Screen streak widget contrast.
+- Completed sessions sync more reliably after you reconnect, including sessions finished on Apple Watch.
+- Improved donation checkout.
+
 2612.5.0
 - The end-of-session bell now rings three times so it’s easier to tell when your session is over.
 - Long Home shortcut labels fit better on small screens.
