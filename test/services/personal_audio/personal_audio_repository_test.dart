@@ -27,9 +27,11 @@ class _FakePlatform implements PersonalAudioPlatform {
 
 class _FakeProber implements AudioDurationProber {
   Duration? result = const Duration(minutes: 10);
+  Duration? Function(String filePath)? onProbe;
 
   @override
-  Future<Duration?> probeDuration(String filePath) async => result;
+  Future<Duration?> probeDuration(String filePath) async =>
+      onProbe != null ? onProbe!(filePath) : result;
 }
 
 void main() {
@@ -229,34 +231,118 @@ void main() {
     expect(entries.single.fileExists, isFalse);
   });
 
-  test('aborts mutations without overwriting an unreadable or corrupt index', () async {
-    final indexFile = File('${tempDir.path}/index.json')
-      ..writeAsStringSync('{not valid json');
-
-    platform.onPick = (targetBasePath) {
-      final staged = File('$targetBasePath.part.mp3')
+  test(
+    'recovers corrupt index.json by setting it aside and rebuilding from saved audio files',
+    () async {
+      final savedFirst = File('${tempDir.path}/saved_1.mp3')
         ..writeAsBytesSync(const [1, 2, 3, 4]);
-      return StagedPersonalAudioPick(
-        stagedPath: staged.path,
-        displayName: 'session.mp3',
-        extension: 'mp3',
-      );
-    };
+      final savedSecond = File('${tempDir.path}/saved_2.m4a')
+        ..writeAsBytesSync(const [5, 6, 7, 8]);
+      final unplayable = File('${tempDir.path}/corrupt_clip.wav')
+        ..writeAsBytesSync(const [9, 9, 9]);
+      final stalePart = File('${tempDir.path}/aborted.part.mp3')
+        ..writeAsBytesSync(const [0, 1]);
+      final indexFile = File('${tempDir.path}/index.json')
+        ..writeAsStringSync('{not valid json');
 
-    final repo = buildRepo();
-    await expectLater(
-      repo.importTrack(),
-      throwsA(
-        isA<PersonalAudioException>().having(
-          (e) => e.code,
-          'code',
-          PersonalAudioErrorCode.storageUnavailable,
-        ),
-      ),
-    );
-    expect(indexFile.readAsStringSync(), '{not valid json');
-    expect(File('${tempDir.path}/track_1.mp3').existsSync(), isFalse);
-  });
+      prober.onProbe = (path) {
+        if (path.endsWith('saved_1.mp3')) return const Duration(minutes: 7);
+        if (path.endsWith('saved_2.m4a')) return const Duration(minutes: 12);
+        return null;
+      };
+
+      final repo = buildRepo();
+      final recovered = await repo.loadEntries();
+      expect(recovered.length, 2);
+      expect(
+        recovered.map((e) => e.track.fileName),
+        unorderedEquals(['saved_1.mp3', 'saved_2.m4a']),
+      );
+      expect(
+        recovered.map((e) => e.track.durationMs),
+        unorderedEquals([7 * 60 * 1000, 12 * 60 * 1000]),
+      );
+      expect(
+        recovered.every((e) => e.track.title == 'Personal meditation' && e.fileExists),
+        isTrue,
+      );
+
+      // Corrupt index was quarantined and replaced with a valid rebuilt index.
+      final quarantine = File('${tempDir.path}/index.json.corrupt');
+      expect(quarantine.existsSync(), isTrue);
+      expect(quarantine.readAsStringSync(), '{not valid json');
+      expect(indexFile.existsSync(), isTrue);
+      final rebuiltJson = jsonDecode(indexFile.readAsStringSync()) as Map;
+      expect((rebuiltJson['tracks'] as List).length, 2);
+
+      // Saved audio files are intact; unplayable & .part files did not break recovery.
+      expect(savedFirst.existsSync(), isTrue);
+      expect(savedSecond.existsSync(), isTrue);
+      expect(unplayable.existsSync(), isTrue);
+      expect(stalePart.existsSync(), isTrue);
+
+      // Subsequent imports succeed cleanly on top of the recovered index.
+      prober.onProbe = null;
+      prober.result = const Duration(minutes: 5);
+      platform.onPick = (targetBasePath) {
+        final staged = File('$targetBasePath.part.mp3')
+          ..writeAsBytesSync(const [1, 2, 3]);
+        return StagedPersonalAudioPick(
+          stagedPath: staged.path,
+          displayName: 'fresh_session.mp3',
+          extension: 'mp3',
+        );
+      };
+      final imported = await repo.importTrack();
+      expect(imported, isNotNull);
+      expect(imported!.track.title, 'fresh session');
+      expect((await buildRepo().loadEntries()).length, 3);
+    },
+  );
+
+  test(
+    'recovers invalid-UTF-8 or non-schema index.json during direct importTrack without losing saved audio',
+    () async {
+      File('${tempDir.path}/existing_1.mp3').writeAsBytesSync(const [1, 2, 3]);
+      File('${tempDir.path}/index.json').writeAsBytesSync(const [0xff, 0xfe, 0xfd]);
+
+      platform.onPick = (targetBasePath) {
+        final staged = File('$targetBasePath.part.mp3')
+          ..writeAsBytesSync(const [4, 5, 6]);
+        return StagedPersonalAudioPick(
+          stagedPath: staged.path,
+          displayName: 'new_import.mp3',
+          extension: 'mp3',
+        );
+      };
+
+      final repo = buildRepo();
+      final imported = await repo.importTrack();
+      expect(imported, isNotNull);
+      expect(imported!.track.title, 'new import');
+
+      final entries = await buildRepo().loadEntries();
+      expect(entries.length, 2);
+      expect(
+        entries.map((e) => e.track.fileName),
+        unorderedEquals(['existing_1.mp3', imported.track.fileName]),
+      );
+      expect(File('${tempDir.path}/index.json.corrupt').existsSync(), isTrue);
+    },
+  );
+
+  test(
+    'recovers index.json with wrong root shape (e.g. non-list tracks) safely',
+    () async {
+      File('${tempDir.path}/existing_2.wav').writeAsBytesSync(const [7, 8, 9]);
+      File('${tempDir.path}/index.json').writeAsStringSync('{"tracks": "oops"}');
+
+      final entries = await buildRepo().loadEntries();
+      expect(entries.length, 1);
+      expect(entries.single.track.fileName, 'existing_2.wav');
+      expect(File('${tempDir.path}/index.json.corrupt').existsSync(), isTrue);
+    },
+  );
 
   test('rejects staged path outside private directory without touching it', () async {
     final outside = File('${tempDir.parent.path}/outside_probe_test.mp3')

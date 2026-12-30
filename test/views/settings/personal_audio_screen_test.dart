@@ -54,7 +54,9 @@ class _FakePersonalAudioRepository extends PersonalAudioRepository {
   String? lastDeletedId;
 
   @override
-  Future<List<PersonalAudioEntry>> loadEntries() async {
+  Future<List<PersonalAudioEntry>> loadEntries({
+    String fallbackTitle = 'Personal meditation',
+  }) async {
     loadCalls++;
     if (onLoad != null) {
       return onLoad!();

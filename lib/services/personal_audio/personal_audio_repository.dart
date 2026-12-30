@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:medito/models/personal_audio/personal_audio_track.dart';
 import 'package:medito/services/personal_audio/personal_audio_platform.dart';
@@ -21,8 +22,10 @@ class PersonalAudioRepository {
        _clock = clock ?? DateTime.now;
 
   static const indexFileName = 'index.json';
+  static const corruptIndexFileName = 'index.json.corrupt';
   static const indexSchemaVersion = 1;
   static const _stalePartMaxAge = Duration(hours: 1);
+  static const _defaultFallbackTitle = 'Personal meditation';
 
   final PersonalAudioPlatform platform;
   final AudioDurationProber durationProber;
@@ -56,9 +59,11 @@ class PersonalAudioRepository {
 
   /// Loads all saved personal audio entries, ordered newest first, and sweeps
   /// any stale `.part` staging files or orphaned audio copies left by a crash.
-  Future<List<PersonalAudioEntry>> loadEntries() => _enqueue(() async {
+  Future<List<PersonalAudioEntry>> loadEntries({
+    String fallbackTitle = _defaultFallbackTitle,
+  }) => _enqueue(() async {
     final dir = await _storageDir();
-    final tracks = await _readIndex(dir);
+    final tracks = await _readIndexOrRecover(dir, fallbackTitle: fallbackTitle);
     await _cleanupStaleAndOrphanFiles(dir, tracks);
     tracks.sort((a, b) => b.addedAtMs.compareTo(a.addedAtMs));
     return [
@@ -75,7 +80,7 @@ class PersonalAudioRepository {
   /// promotes the staged `.part.<ext>` file atomically, and persists the
   /// updated index. Returns `null` when the user cancels the picker.
   Future<PersonalAudioEntry?> importTrack({
-    String fallbackTitle = 'Personal meditation',
+    String fallbackTitle = _defaultFallbackTitle,
   }) async {
     final dir = await _storageDir();
     final id = _idGenerator();
@@ -149,7 +154,10 @@ class PersonalAudioRepository {
       );
 
       await _enqueue(() async {
-        final current = await _readIndex(dir);
+        final current = await _readIndexOrRecover(
+          dir,
+          fallbackTitle: fallbackTitle,
+        );
         current.removeWhere((item) => item.id == track.id);
         current.insert(0, track);
         await _writeIndexAtomically(dir, current);
@@ -186,7 +194,7 @@ class PersonalAudioRepository {
     }
     final dir = await _storageDir();
     await _enqueue(() async {
-      final current = await _readIndex(dir);
+      final current = await _readIndexOrRecover(dir);
       final updated = [
         for (final track in current)
           if (track.id == id) track.copyWith(title: trimmed) else track,
@@ -202,7 +210,7 @@ class PersonalAudioRepository {
   Future<void> deleteTrack(String id) async {
     final dir = await _storageDir();
     await _enqueue(() async {
-      final current = await _readIndex(dir);
+      final current = await _readIndexOrRecover(dir);
       PersonalAudioTrack? removed;
       final remaining = <PersonalAudioTrack>[];
       for (final track in current) {
@@ -229,32 +237,120 @@ class PersonalAudioRepository {
     });
   }
 
-  Future<List<PersonalAudioTrack>> _readIndex(String dir) async {
+  Future<List<PersonalAudioTrack>> _readIndexOrRecover(
+    String dir, {
+    String fallbackTitle = _defaultFallbackTitle,
+  }) async {
     final indexFile = File(_childPath(dir, indexFileName));
     if (!indexFile.existsSync()) return <PersonalAudioTrack>[];
+
+    final Uint8List rawBytes;
     try {
-      final decoded = jsonDecode(await indexFile.readAsString());
-      if (decoded is! Map) {
-        throw const PersonalAudioException(
-          PersonalAudioErrorCode.storageUnavailable,
-        );
+      rawBytes = await indexFile.readAsBytes();
+    } catch (_) {
+      // Transient/permission I/O failure — do not quarantine or overwrite.
+      throw const PersonalAudioException(
+        PersonalAudioErrorCode.storageUnavailable,
+      );
+    }
+
+    try {
+      final rawContents = utf8.decode(rawBytes);
+      final decoded = jsonDecode(rawContents);
+      if (decoded is Map && decoded['tracks'] is List) {
+        final rawTracks = decoded['tracks'] as List;
+        return [
+          for (final raw in rawTracks) ?PersonalAudioTrack.tryFromJson(raw),
+        ];
       }
-      final rawTracks = decoded['tracks'];
-      if (rawTracks is! List) {
-        throw const PersonalAudioException(
-          PersonalAudioErrorCode.storageUnavailable,
-        );
+    } on FormatException {
+      // Fall through to quarantine & rebuild.
+    }
+    return _quarantineAndRebuildIndex(
+      dir,
+      indexFile,
+      fallbackTitle: fallbackTitle,
+    );
+  }
+
+  /// Sets an unreadable or corrupt `index.json` aside as `index.json.corrupt`
+  /// and rebuilds the index from valid saved audio files still present in [dir]
+  /// so loading, Retry, and future imports recover automatically.
+  Future<List<PersonalAudioTrack>> _quarantineAndRebuildIndex(
+    String dirPath,
+    File indexFile, {
+    required String fallbackTitle,
+  }) async {
+    // Rebuild first before touching index.json so a failure mid-rebuild leaves
+    // the original file intact instead of dropping it before a replacement is
+    // ready.
+    try {
+      final recovered = await _rebuildTracksFromSavedFiles(
+        dirPath,
+        fallbackTitle: fallbackTitle,
+      );
+      final quarantine = File(_childPath(dirPath, corruptIndexFileName));
+      await _safeDelete(quarantine);
+      if (indexFile.existsSync()) {
+        await indexFile.rename(quarantine.path);
       }
-      return [
-        for (final raw in rawTracks) ?PersonalAudioTrack.tryFromJson(raw),
-      ];
-    } on PersonalAudioException {
-      rethrow;
+      await _writeIndexAtomically(dirPath, recovered);
+      return recovered;
     } catch (_) {
       throw const PersonalAudioException(
         PersonalAudioErrorCode.storageUnavailable,
       );
     }
+  }
+
+  Future<List<PersonalAudioTrack>> _rebuildTracksFromSavedFiles(
+    String dirPath, {
+    required String fallbackTitle,
+  }) async {
+    final dir = Directory(dirPath);
+    if (!dir.existsSync()) return <PersonalAudioTrack>[];
+
+    final effectiveFallback = fallbackTitle.trim().isEmpty
+        ? _defaultFallbackTitle
+        : fallbackTitle.trim();
+    final recovered = <PersonalAudioTrack>[];
+
+    await for (final entity in dir.list(followLinks: false)) {
+      if (entity is! File) continue;
+      final absPath = entity.absolute.path;
+      if (_inFlightPaths.contains(absPath)) continue;
+      final leaf = entity.uri.pathSegments.isEmpty
+          ? ''
+          : entity.uri.pathSegments.last;
+      if (!isValidStoredPersonalAudioFileName(leaf)) continue;
+
+      try {
+        final stat = await entity.stat();
+        if (stat.size <= 0 || stat.size > kMaxPersonalAudioFileBytes) continue;
+        final duration = await durationProber.probeDuration(entity.path);
+        if (duration == null || duration <= Duration.zero) continue;
+        final dot = leaf.lastIndexOf('.');
+        final id = dot > 0 ? leaf.substring(0, dot) : leaf;
+        if (id.isEmpty) continue;
+        recovered.add(
+          PersonalAudioTrack(
+            id: id,
+            title: effectiveFallback,
+            fileName: leaf,
+            durationMs: duration.inMilliseconds,
+            addedAtMs: stat.modified.toUtc().millisecondsSinceEpoch,
+          ),
+        );
+      } catch (_) {
+        // Skip unreadable individual files so one bad file does not block recovery.
+      }
+    }
+
+    recovered.sort((a, b) {
+      final byTime = b.addedAtMs.compareTo(a.addedAtMs);
+      return byTime != 0 ? byTime : a.id.compareTo(b.id);
+    });
+    return recovered;
   }
 
   Future<void> _writeIndexAtomically(
@@ -286,7 +382,11 @@ class PersonalAudioRepository {
       final leaf = entity.uri.pathSegments.isEmpty
           ? ''
           : entity.uri.pathSegments.last;
-      if (leaf == indexFileName || leaf == '$indexFileName.tmp') continue;
+      if (leaf == indexFileName ||
+          leaf == '$indexFileName.tmp' ||
+          leaf == corruptIndexFileName) {
+        continue;
+      }
       final isPart = leaf.contains('.part.') || leaf.endsWith('.part');
       final isOrphanAudio =
           isValidStoredPersonalAudioFileName(leaf) &&
