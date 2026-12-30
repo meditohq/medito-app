@@ -9,11 +9,11 @@ workflows:
         - 'actions/setup-java@v6.3.0'
         - 'actions/upload-artifact@v7.0.2'
         - 'nick-fields/retry@v4.0.0'
-        - 'subosito/flutter-action@v2.23.0'
+        - 'subosito/flutter-action@v2.24.0'
     '.github/workflows/firebase-issue-closed.yml': []
     '.github/workflows/ios-submit-build.yml':
         - 'actions/checkout@v7.0.1'
-        - 'ruby/setup-ruby@v1.338.0'
+        - 'ruby/setup-ruby@v1.349.0'
     '.github/workflows/refresh-shop-home-order.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-python@v7.1.0'
@@ -26,18 +26,18 @@ workflows:
         - 'dawidd6/action-download-artifact@v28'
         - 'maxim-lobanov/setup-xcode@v1.7.0'
         - 'reactivecircus/android-emulator-runner@v2.38.0'
-        - 'ruby/setup-ruby@v1.338.0'
-        - 'subosito/flutter-action@v2.23.0'
+        - 'ruby/setup-ruby@v1.349.0'
+        - 'subosito/flutter-action@v2.24.0'
     '.github/workflows/smoke-test.yml':
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-java@v6.3.0'
         - 'actions/upload-artifact@v7.0.2'
         - 'reactivecircus/android-emulator-runner@v2.38.0'
-        - 'subosito/flutter-action@v2.23.0'
+        - 'subosito/flutter-action@v2.24.0'
     '.github/workflows/upload-symbols.yml':
         - 'actions/checkout@v7.0.1'
-        - 'ruby/setup-ruby@v1.338.0'
+        - 'ruby/setup-ruby@v1.349.0'
 dependencies:
     'actions/cache@v5':
         ref: 'v5'
@@ -94,14 +94,14 @@ dependencies:
         commit: 'sha1-a421e43855164a8197daf9d8d40fe71c6996bb0d'
         owner_id: 51352484
         repo_id: 219782401
-    'ruby/setup-ruby@v1.338.0':
-        ref: 'v1.338.0'
-        commit: 'sha1-b3aaceaef7e0ee231b499e7b5f49c03fc1d32199'
+    'ruby/setup-ruby@v1.349.0':
+        ref: 'v1.349.0'
+        commit: 'sha1-d04e0ade5751d863a3a446549819cebffb0a6973'
         owner_id: 210414
         repo_id: 231208785
-    'subosito/flutter-action@v2.23.0':
-        ref: 'v2.23.0'
-        commit: 'sha1-1a449444c387b1966244ae4d4f8c696479add0b2'
+    'subosito/flutter-action@v2.24.0':
+        ref: 'v2.24.0'
+        commit: 'sha1-65e5822761c45b7f5db6a348c78e39e77e3ff2dc'
         owner_id: 73028
         repo_id: 202116560
         uses:
