@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -26,8 +27,7 @@ import 'widgets/timer_duration_wheels.dart';
 import 'widgets/timer_bells_tile.dart';
 
 /// The home Timer: pick a length (or an open-ended stopwatch) and a sound,
-/// then sit with the regular player. Works fully offline — the session is a
-/// locally generated silent track, so nothing is fetched.
+/// then sit with the regular player. The timer session itself works offline.
 class TimerView extends ConsumerStatefulWidget {
   const TimerView({super.key, required this.source});
 
@@ -110,7 +110,9 @@ class _TimerViewState extends ConsumerState<TimerView> {
 
     try {
       final duration = settings.sessionDuration;
-      final path = await TimerAudioFile.prepare(duration);
+      final path = Platform.isAndroid
+          ? null
+          : await TimerAudioFile.prepare(duration);
       final request = timerPlaybackRequest(
         mode: settings.mode,
         duration: duration,

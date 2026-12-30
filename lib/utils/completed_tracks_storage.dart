@@ -8,6 +8,8 @@ import 'logger.dart';
 /// Helper class to manage storage of completed track data in SharedPreferences
 class CompletedTracksStorage {
   static const String completedTracksKey = 'completed_tracks_data';
+  // Live playback and replay can use different instances of this class.
+  static Future<void> _writes = Future.value();
 
   final SharedPreferences _prefs;
 
@@ -20,20 +22,12 @@ class CompletedTracksStorage {
   }
 
   /// Add a new completed track payload to storage
-  Future<void> addCompletedTrack(Map<String, dynamic> payload) async {
-    try {
-      final currentList = _prefs.getStringList(completedTracksKey) ?? [];
-      currentList.add(jsonEncode(payload));
-
-      await _prefs.setStringList(completedTracksKey, currentList);
-      final trackId = payload[TypeConstants.trackIdKey];
-      AppLogger.d(
-        'STORAGE',
-        'Stored track completion for later processing: $trackId',
-      );
-    } catch (e) {
-      AppLogger.e('STORAGE', 'Error storing completed track', e);
-    }
+  Future<String> addCompletedTrack(Map<String, dynamic> payload) async {
+    final encoded = jsonEncode(payload);
+    await _updatePendingTracks((pending) => pending.add(encoded));
+    final trackId = payload[TypeConstants.trackIdKey];
+    AppLogger.d('STORAGE', 'Queued track completion: $trackId');
+    return encoded;
   }
 
   /// Get all pending completed tracks
@@ -41,9 +35,12 @@ class CompletedTracksStorage {
     return _prefs.getStringList(completedTracksKey) ?? [];
   }
 
-  /// Update the list of pending tracks (typically to remove processed ones)
-  Future<void> updatePendingTracks(List<String> tracks) async {
-    await _prefs.setStringList(completedTracksKey, tracks);
+  /// Remove acknowledged tracks while retaining completions queued during a replay.
+  Future<void> removePendingTracks(List<String> processed) async {
+    if (processed.isEmpty) return;
+    await _updatePendingTracks(
+      (pending) => pending.removeWhere(processed.contains),
+    );
   }
 
   /// Returns whether there are any pending tracks
@@ -53,7 +50,18 @@ class CompletedTracksStorage {
   }
 
   /// Clear all pending tracks
-  Future<void> clearPendingTracks() async {
-    await _prefs.setStringList(completedTracksKey, []);
+  Future<void> clearPendingTracks() =>
+      _updatePendingTracks((pending) => pending.clear());
+
+  Future<void> _updatePendingTracks(void Function(List<String>) update) {
+    final write = _writes.then((_) async {
+      final pending = getPendingTracks();
+      update(pending);
+      if (!await _prefs.setStringList(completedTracksKey, pending)) {
+        throw StateError('Could not persist pending track completions');
+      }
+    });
+    _writes = write.catchError((Object _) {});
+    return write;
   }
 }

@@ -50,9 +50,8 @@ class AudioStateProvider implements MeditoAudioServiceCallbackApi {
 
   // only used on Android
   @override
-  Future<bool> handleCompletedTrack(CompletionData completionData) async {
-    try {
-      await handleStats({
+  Future<bool> handleCompletedTrack(CompletionData completionData) =>
+      handleStats({
         TypeConstants.trackIdKey: completionData.trackId,
         TypeConstants.durationIdKey: completionData.duration,
         TypeConstants.fileIdKey: completionData.fileId,
@@ -60,12 +59,6 @@ class AudioStateProvider implements MeditoAudioServiceCallbackApi {
         TypeConstants.timestampIdKey: completionData.timestamp,
         TypeConstants.titleKey: completionData.title,
       });
-
-      return true;
-    } on Exception catch (_) {
-      return false;
-    }
-  }
 
   // only used on Android
   @override

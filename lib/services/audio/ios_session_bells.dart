@@ -1,6 +1,7 @@
 import '../../models/background_sounds/session_bell_pattern.dart';
 
 import 'dart:async';
+import 'dart:math';
 
 import 'package:just_audio/just_audio.dart';
 
@@ -10,8 +11,9 @@ import 'session_bell_schedule.dart';
 
 /// Owns one-shot bell playback; ambient loops never enter this controller.
 class IosSessionBells {
-  IosSessionBells(this.primary, {AudioPlayer? bell})
-    : _bell = bell ?? AudioPlayer() {
+  IosSessionBells(this.primary, {AudioPlayer? bell, Random? random})
+    : _bell = bell ?? AudioPlayer(),
+      _random = random ?? Random() {
     primary.positionStream.listen((_) => _update());
     primary.playerStateStream.listen((_) => _update());
     primary.positionDiscontinuityStream.listen((event) {
@@ -32,6 +34,7 @@ class IosSessionBells {
 
   final AudioPlayer primary;
   final AudioPlayer _bell;
+  final Random _random;
   final _schedule = SessionBellSchedule();
   bool _enabled = false;
   bool _ready = false;
@@ -44,6 +47,14 @@ class IosSessionBells {
   /// seeking) lost that bell for the whole session.
   bool _pendingRing = false;
   bool _ringInFlight = false;
+
+  /// The sound of the pending ring: the end-of-session bell has its own, and
+  /// every other bell is a different strike from the one before it.
+  String _pendingAsset = kSessionBellAsset;
+  String? _lastStrike;
+
+  /// Which bell the player currently holds; null while one is loading.
+  String? _loadedAsset;
 
   bool get enabled => _enabled;
 
@@ -71,7 +82,7 @@ class IosSessionBells {
     for (var attempt = 0; ; attempt++) {
       final loading = _loading ??= _bell
           .setAsset(kSessionBellAsset)
-          .then<void>((_) {});
+          .then<void>((_) => _loadedAsset = kSessionBellAsset);
       try {
         await loading;
         break;
@@ -123,6 +134,9 @@ class IosSessionBells {
       speed: primary.speed,
     )) {
       _pendingRing = true;
+      _pendingAsset = _schedule.lastCueWasEnd
+          ? kSessionBellEndAsset
+          : _nextStrike();
     }
     if (_pendingRing) {
       if (!_ringInFlight) unawaited(_ring());
@@ -133,11 +147,30 @@ class IosSessionBells {
     }
   }
 
+  String _nextStrike() {
+    final last = _lastStrike;
+    // The first bell is the one already loaded, so it starts without a wait.
+    if (last == null) return _lastStrike = kSessionBellAsset;
+    final others = [
+      for (final asset in kSessionBellAssets)
+        if (asset != last) asset,
+    ];
+    return _lastStrike = others[_random.nextInt(others.length)];
+  }
+
   Future<void> _ring() async {
     final generation = _generation;
     _ringInFlight = true;
     try {
-      await _bell.seek(Duration.zero);
+      final asset = _pendingAsset;
+      if (_loadedAsset == asset) {
+        await _bell.seek(Duration.zero);
+      } else {
+        // Loading leaves the player at the start of the new bell.
+        _loadedAsset = null;
+        await _bell.setAsset(asset);
+        _loadedAsset = asset;
+      }
       if (!_enabled || generation != _generation) return;
       // Not playing right now: stay pending, the next update rings it.
       if (!primary.playing ||

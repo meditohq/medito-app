@@ -35,7 +35,7 @@ class SessionBellScheduleTest {
             cues.update(0, 600000, speed)
             cues.update(2000, 600000, speed)
             cues.update(300000, 600000, speed)
-            val cue = 600000 - (6000 * speed).toLong()
+            val cue = 600000 - (8000 * speed).toLong()
             assertFalse(cues.update(cue - 1, 600000, speed))
             assertTrue(cues.update(cue, 600000, speed))
             assertFalse(cues.update(cue + 1, 600000, speed))
@@ -48,17 +48,30 @@ class SessionBellScheduleTest {
         cues.seek(598000, 600000)
         assertFalse(cues.update(598000, 600000))
         cues.seek(590000, 600000)
-        assertTrue(cues.update(594000, 600000))
+        assertTrue(cues.update(592000, 600000))
     }
 
+
+    @Test fun onlyTheFinalBellIsMarkedAsTheEndAmongMinuteBells() {
+        val cues = SessionBellSchedule("beginningMiddleEnd+60")
+        cues.update(0, 600000)
+        assertTrue(cues.update(2000, 600000))
+        assertFalse(cues.lastCueWasEnd)
+        assertTrue(cues.update(300000, 600000))
+        assertFalse(cues.lastCueWasEnd)
+        assertTrue(cues.update(540000, 600000))
+        assertFalse(cues.lastCueWasEnd)
+        assertTrue(cues.update(592000, 600000))
+        assertTrue(cues.lastCueWasEnd)
+    }
 
     @Test fun beginningAndEndOmitsMidpoint() {
         val cues = SessionBellSchedule("beginningEnd")
         assertFalse(cues.update(0, 600000))
         assertTrue(cues.update(2000, 600000))
         assertFalse(cues.update(300000, 600000))
-        assertTrue(cues.update(594000, 600000))
-        assertFalse(cues.update(595000, 600000))
+        assertTrue(cues.update(592000, 600000))
+        assertFalse(cues.update(593000, 600000))
     }
 
 
@@ -80,8 +93,8 @@ class SessionBellScheduleTest {
             assertFalse(cues.update(60000, 600000))
             assertEquals(pattern, selected[1], cues.update(300000, 600000))
             assertFalse(cues.update(300000, 600000))
-            assertEquals(pattern, selected[2], cues.update(594000, 600000))
-            assertFalse(cues.update(595000, 600000))
+            assertEquals(pattern, selected[2], cues.update(592000, 600000))
+            assertFalse(cues.update(593000, 600000))
         }
     }
 
@@ -95,7 +108,7 @@ class SessionBellScheduleTest {
         cues.seek(0, 600000)
         assertFalse(cues.update(0, 600000))
         assertTrue(cues.update(300000, 600000))
-        assertFalse(cues.update(594000, 600000))
+        assertFalse(cues.update(592000, 600000))
     }
 
     @Test fun shortMiddleOnlyTimerStillRingsWithoutEndBell() {

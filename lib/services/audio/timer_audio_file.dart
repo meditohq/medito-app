@@ -5,13 +5,11 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../utils/logger.dart';
 
-/// Writes the silent audio a timer session plays through the regular player.
+/// Writes silent audio for timer sessions on platforms that need it.
 ///
-/// A timer has to be real playback, not a Dart countdown: only active audio
-/// keeps iOS from suspending the app with the screen locked, and the session
-/// bells, background sound fade, lock-screen controls and native completion
-/// (which records stats while the app is asleep) all follow the primary
-/// player's position. So the timer is a silent track of exactly its length.
+/// Active audio keeps iOS from suspending the app with the screen locked.
+/// The silent track lasts the full session so bells, the background sound
+/// fade, lock-screen controls and completion can follow the player's position.
 ///
 /// The file is 16-bit PCM, where silence is all zero bytes, so it is written
 /// as a header plus a truncate: the body is a sparse hole on APFS, ext4 and

@@ -159,6 +159,35 @@ void main() {
     );
 
     test(
+      'signInAnonymously rethrows other failures and does not mark the user '
+      'logged in',
+      () async {
+        // Setup
+        when(
+          () => mockPreferences.getString(SharedPreferenceConstants.userId),
+        ).thenReturn(clientId);
+        when(
+          () => mockAuthApiService.signIn(clientId: clientId),
+        ).thenThrow(const TimeoutError());
+
+        // Action + Assert
+        await expectLater(
+          authRepository.signInAnonymously(),
+          throwsA(isA<TimeoutError>()),
+        );
+
+        // The splash must see the real failure; a swallowed one let startup
+        // continue without a session and misreport the failure downstream.
+        verifyNever(
+          () => mockPreferences.setBool(
+            SharedPreferenceConstants.isLoggedIn,
+            true,
+          ),
+        );
+      },
+    );
+
+    test(
       'requestOtp rethrows EmailMismatchError and keeps the client ID',
       () async {
         // Setup

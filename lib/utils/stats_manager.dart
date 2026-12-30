@@ -38,6 +38,7 @@ class StatsManager {
   static const _syncLockKey = 'stats_sync_lock';
   static const _syncLockTimeout = Duration(seconds: 30);
   static const _syncTtl = Duration(seconds: 60);
+  static const _pendingUploadKey = '_pendingUpload';
 
   late StatsService _statsService;
   late SharedPreferences _prefs;
@@ -47,6 +48,8 @@ class StatsManager {
   DateTime? _testDate;
   DateTime? _lastSyncedAt;
   bool _dirty = false;
+  bool _pendingUpload = false;
+  Future<void>? _pendingPost;
   Duration _dayBoundaryOffset = Duration.zero;
 
   // Bumped by clearAllStats. A sync that was already fetching when the stats
@@ -89,6 +92,7 @@ class StatsManager {
         prefs: _prefs,
       );
       await _loadLastSyncedAt(_prefs);
+      _pendingUpload = _readLocalStatsJson()?[_pendingUploadKey] == true;
       _loadDayBoundaryOffset(_prefs);
       _isInitialized = true;
       _initCompleter!.complete();
@@ -148,7 +152,7 @@ class StatsManager {
       final now = _getCurrentDate();
       final withinTtl =
           _lastSyncedAt != null && now.difference(_lastSyncedAt!) < _syncTtl;
-      if (!_dirty && withinTtl) {
+      if (!_dirty && !_pendingUpload && withinTtl) {
         //dev.log'StatsManager: Skipping sync - within TTL and not dirty');
         // Callers use sync() to populate _allStats. Skipping the network
         // round-trip must not leave the in-memory copy empty, otherwise the
@@ -175,13 +179,35 @@ class StatsManager {
 
   Future<void> _doSync() async {
     final generation = _clearGeneration;
-    //dev.log'StatsManager: Fetching remote stats');
-    var remoteStats = await _statsService.fetchAllStats();
+    var requireServer = _pendingUpload;
+    var remoteStats = await _statsService.fetchAllStats(
+      requireServer: requireServer,
+    );
     if (generation != _clearGeneration) return;
+    if (!requireServer && _pendingUpload) {
+      // A completion arrived during the fetch. Confirm the remote history
+      // before posting, since the first fetch may have returned a local fallback.
+      requireServer = true;
+      remoteStats = await _statsService.fetchAllStats(requireServer: true);
+      if (generation != _clearGeneration) return;
+    }
+
+    if (_pendingUpload) {
+      final saved = _allStats ?? await _loadLocalAllStats();
+      if (generation != _clearGeneration) return;
+      _allStats ??= saved;
+      if (_allStats!.totalTracksCompleted == 0 &&
+          (_allStats!.audioCompleted?.isEmpty ?? true)) {
+        // The user removed the last session while its upload was pending.
+        await flushPendingPost();
+        return;
+      }
+    }
 
     // If we got empty stats but have valid local stats, keep the local stats
     // but still recalculate streak against current date
-    if (remoteStats.totalTracksCompleted == 0 &&
+    if (!requireServer &&
+        remoteStats.totalTracksCompleted == 0 &&
         (remoteStats.audioCompleted?.isEmpty ?? true) &&
         _allStats != null &&
         _allStats!.totalTracksCompleted > 0) {
@@ -199,10 +225,7 @@ class StatsManager {
 
     // Pass the remote stats to merge instead of overwriting first
     await _merge(tempRemoteStats);
-    if (generation != _clearGeneration) {
-      _allStats = LocalAllStats.empty();
-      return;
-    }
+    if (generation != _clearGeneration) return;
 
     if (_allStats != null) {
       // Store the current streak values before recalculating
@@ -225,11 +248,9 @@ class StatsManager {
 
       await saveConsistencyScoreHistory(newConsistencyScore);
       await _saveLocalAllStatsToSharedPrefs();
-      await _statsService.postStats(_allStats!);
-      // Mark as synced and clear dirty flag after successful POST
-      _lastSyncedAt = _getCurrentDate();
-      await _saveLastSyncedAt();
-      _dirty = false;
+      if (generation != _clearGeneration) return;
+      _dirty = true;
+      await flushPendingPost();
 
       // Update home widget (fire-and-forget to avoid blocking)
       HomeWidgetService.updateWidgetFromStats(_allStats!).catchError((e) {
@@ -302,8 +323,9 @@ class StatsManager {
         }) ??
         false;
 
-    // If remote stats contain recent dummy data, prefer remote data completely
-    if (hasRecentDummyTracks) {
+    // Keep saved completions during retries, even when the server has a recent
+    // manual stats adjustment that would normally replace the local history.
+    if (hasRecentDummyTracks && !_pendingUpload) {
       //dev.log
       //'StatsManager: Remote stats contain recent dummy data, using remote stats only');
       _allStats = remoteStats.copyWith(
@@ -521,25 +543,38 @@ class StatsManager {
     var prefs = _prefs;
     final saved = await prefs.setString(
       SharedPreferenceConstants.localAllStatsKey,
-      jsonEncode(stats.toJson()),
+      // Keep the upload obligation in the same write as the session. A
+      // native receipt can be acknowledged as soon as this snapshot is saved.
+      jsonEncode({
+        ...stats.toJson(),
+        if (_pendingUpload) _pendingUploadKey: true,
+      }),
     );
     if (!saved) throw StateError('Could not persist local stats');
   }
 
-  Future<LocalAllStats> _loadLocalAllStats() async {
+  Map<String, dynamic>? _readLocalStatsJson() {
     try {
       var prefs = _prefs;
       var json = prefs.getString(SharedPreferenceConstants.localAllStatsKey);
       if (json != null) {
         var decodedJson = jsonDecode(json);
-        if (decodedJson is Map<String, dynamic>) {
-          return LocalAllStats.fromJson(decodedJson);
-        }
+        if (decodedJson is Map<String, dynamic>) return decodedJson;
       }
     } catch (e) {
       if (kDebugMode) {
         //dev.log'Error loading local stats: $e');
       }
+    }
+    return null;
+  }
+
+  Future<LocalAllStats> _loadLocalAllStats() async {
+    try {
+      final json = _readLocalStatsJson();
+      if (json != null) return LocalAllStats.fromJson(json);
+    } catch (e) {
+      AppLogger.w('STATS_MANAGER', 'Could not load local stats: $e');
     }
     return LocalAllStats.empty();
   }
@@ -560,7 +595,7 @@ class StatsManager {
         fromDisk.totalTracksCompleted == 0 &&
         (fromDisk.audioCompleted?.isEmpty ?? true);
     if (!diskIsEmpty) {
-      _allStats = fromDisk;
+      _allStats ??= fromDisk;
       return;
     }
     await sync();
@@ -576,10 +611,12 @@ class StatsManager {
   /// [allowDuplicate] keeps user-authored entries repeatable: the manual-add
   /// sheet filters the days it already has, and an identical manual entry is
   /// the caller's decision, not a platform replay.
+  /// [deferUpload] saves a durable upload obligation with playback history.
   Future<bool> addAudioCompleted(
     LocalAudioCompleted audioCompleted,
     int duration, {
     bool skipPost = false,
+    bool deferUpload = false,
     bool timestampIsNormalized = false,
     bool allowDuplicate = false,
   }) async {
@@ -606,18 +643,15 @@ class StatsManager {
     if (!allowDuplicate &&
         AudioCompletionTracker.isAlreadyRecorded(_allStats, audioCompleted)) {
       // A previous attempt may have mutated memory before its disk write failed.
+      if (deferUpload) _pendingUpload = true;
       await _saveLocalAllStatsToSharedPrefs();
       // The session is saved on disk but may not be on the server: the local
       // write runs before the POST, and a failed POST leaves the history
-      // dirty. This replay is a second chance to push it. Without the flush,
-      // returning false tells the platform the work is done and it clears its
-      // payload, so the server never gets the session. A flush that still
-      // fails throws, and handleStats keeps the payload pending.
-      if (_needsServerFlush(audioCompleted)) {
-        await _statsService.postStats(_allStats!);
-        _lastSyncedAt = _getCurrentDate();
-        await _saveLastSyncedAt();
-        _dirty = false;
+      // dirty. This replay is a second chance to push it. Batched callers
+      // flush after publishing the local result.
+      if (!deferUpload && _needsServerFlush(audioCompleted)) {
+        _dirty = true;
+        if (!skipPost) await flushPendingPost();
       }
       AppLogger.d(
         'STATS_MANAGER',
@@ -645,6 +679,7 @@ class StatsManager {
         final newConsistencyScore = calculateConsistencyScore(_allStats!);
         _allStats = _allStats!.copyWith(consistencyScore: newConsistencyScore);
         await saveConsistencyScoreHistory(newConsistencyScore);
+        if (deferUpload) _pendingUpload = true;
         await _saveLocalAllStatsToSharedPrefs();
       } catch (_) {
         // Never publish/acknowledge a completion whose local write failed.
@@ -652,7 +687,7 @@ class StatsManager {
         rethrow;
       }
 
-      if (skipPost) {
+      if (skipPost || deferUpload) {
         // Caller is batching multiple inserts and will post + update the
         // widget once at the end. Leave _dirty=true so flushPendingPost()
         // knows there's unsynced state.
@@ -724,12 +759,43 @@ class StatsManager {
 
   /// Posts the current stats once, after a batch of [addAudioCompleted] calls
   /// made with `skipPost: true`. No-op if there's nothing to flush.
-  Future<void> flushPendingPost() async {
-    if (!_dirty || _allStats == null) return;
-    await _statsService.postStats(_allStats!);
-    _lastSyncedAt = _getCurrentDate();
-    await _saveLastSyncedAt();
-    _dirty = false;
+  Future<void> flushPendingPost() {
+    final generation = _clearGeneration;
+    return _pendingPost ??= _flushPendingPost(generation).whenComplete(() {
+      if (generation == _clearGeneration) _pendingPost = null;
+    });
+  }
+
+  Future<void> _flushPendingPost(int generation) async {
+    while ((_dirty || _pendingUpload) &&
+        _allStats != null &&
+        generation == _clearGeneration) {
+      final snapshot = _allStats!;
+      final requireUpload = _pendingUpload;
+      await _statsService.postStats(
+        snapshot,
+        force: requireUpload && (snapshot.audioCompleted?.isEmpty ?? false),
+        requireUpload: requireUpload,
+      );
+      if (generation != _clearGeneration) return;
+      if (!identical(snapshot, _allStats) || requireUpload != _pendingUpload) {
+        continue;
+      }
+      if (requireUpload) {
+        _pendingUpload = false;
+        try {
+          await _saveLocalAllStatsToSharedPrefs(force: true);
+        } catch (_) {
+          if (generation == _clearGeneration) _pendingUpload = true;
+          rethrow;
+        }
+        if (generation != _clearGeneration) return;
+        if (!identical(snapshot, _allStats) || _pendingUpload) continue;
+      }
+      _lastSyncedAt = _getCurrentDate();
+      _dirty = false;
+      await _saveLastSyncedAt();
+    }
   }
 
   /// Replaces the current stats with the given snapshot, recalculates
@@ -848,10 +914,18 @@ class StatsManager {
     await _saveLocalAllStatsToSharedPrefs(force: true);
     // force: the empty history is the user's intent here. Without it the
     // service skips the POST and the server keeps the deleted session.
-    await _statsService.postStats(_allStats!, force: true);
-    _lastSyncedAt = _getCurrentDate();
-    await _saveLastSyncedAt();
-    _dirty = false;
+    if (_pendingUpload) {
+      try {
+        await flushPendingPost();
+      } catch (e) {
+        AppLogger.w('STATS_MANAGER', 'Updated history upload deferred: $e');
+      }
+    } else {
+      await _statsService.postStats(_allStats!, force: true);
+      _lastSyncedAt = _getCurrentDate();
+      await _saveLastSyncedAt();
+      _dirty = false;
+    }
 
     HomeWidgetService.updateWidgetFromStats(_allStats!).catchError((e) {
       // Silently fail - widget updates are not critical
@@ -961,6 +1035,8 @@ class StatsManager {
       await initialize();
     }
     _clearGeneration++;
+    _pendingPost = null;
+    _pendingUpload = false;
     _dirty = false;
     var prefs = _prefs;
     await prefs.remove(SharedPreferenceConstants.localAllStatsKey);
@@ -1158,6 +1234,9 @@ class StatsManager {
 
   @visibleForTesting
   void resetForTesting() {
+    _clearGeneration++;
+    _pendingPost = null;
+    _pendingUpload = false;
     _allStats = null;
     _isInitialized = false;
     _initCompleter = null;
@@ -1199,6 +1278,7 @@ class StatsManager {
           statsService ??
           StatsService(httpApiService: HttpApiService(), prefs: _prefs);
       await _loadLastSyncedAt(_prefs);
+      _pendingUpload = _readLocalStatsJson()?[_pendingUploadKey] == true;
       _loadDayBoundaryOffset(_prefs);
       _isInitialized = true;
     }

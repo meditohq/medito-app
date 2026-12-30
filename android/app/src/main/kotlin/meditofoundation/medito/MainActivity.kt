@@ -356,9 +356,9 @@ class MainActivity : FlutterFragmentActivity(), MeditoAndroidAudioServiceManager
                 try {
                     withContext(Dispatchers.Main) {
                         meditoAudioApi?.handleCompletedTrack(completionData) {
-                            if (it.isSuccess) {
+                            if (it.getOrNull() == true) {
                                 activityScope.launch(Dispatchers.IO) {
-                                    SharedPreferencesManager.clearCompletionData(this@MainActivity)
+                                    SharedPreferencesManager.clearCompletionData(this@MainActivity, completionData)
                                 }
                             }
                         }

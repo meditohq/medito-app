@@ -235,29 +235,29 @@ class _AnnouncementWidgetState extends ConsumerState<AnnouncementWidget>
     // Assign the donation-CTA arm NOW (first tap, persisted) so the tap
     // event, the Stripe metadata, and the navigation decision all agree.
     final prefs = ref.read(sharedPreferencesProvider);
-    if (isDonation) {
-      AnnouncementDonationExperiment.resolveVariant(prefs);
-    }
+    final checkoutMetadata = isDonation
+        ? AnnouncementDonationExperiment.checkoutMetadata(prefs)
+        : const <String, String>{};
+    final tapId =
+        checkoutMetadata[AnnouncementDonationExperiment.tapIdMetadataKey];
 
     FirebaseAnalyticsService().logEvent(
       name: AnalyticsEventConstants.announcementCtaTapped,
-      parameters: _baseParams(),
+      parameters: {
+        ..._baseParams(),
+        AnnouncementDonationExperiment.tapIdMetadataKey: ?tapId,
+      },
     );
 
-    if (isDonation) {
-      final arm = AnnouncementDonationExperiment.peek(prefs);
-      if (arm == AnnouncementDonationExperiment.variantNative) {
-        await Navigator.of(context).push<bool>(
-          MaterialPageRoute(
-            builder: (_) => SupporterDonationScreen(
-              campaignMetadata: AnnouncementDonationExperiment.paymentMetadata(
-                prefs,
-              ),
-            ),
-          ),
-        );
-        return;
-      }
+    if (checkoutMetadata[AnnouncementDonationExperiment.paymentMetadataKey] ==
+        AnnouncementDonationExperiment.variantNative) {
+      await Navigator.of(context).push<bool>(
+        MaterialPageRoute(
+          builder: (_) =>
+              SupporterDonationScreen(campaignMetadata: checkoutMetadata),
+        ),
+      );
+      return;
     }
 
     await handleNavigation(
@@ -268,9 +268,7 @@ class _AnnouncementWidgetState extends ConsumerState<AnnouncementWidget>
       sourceRouteName: isDonation
           ? FirebaseAnalyticsService.paywallSourceAnnouncement
           : null,
-      donationCampaignMetadata: isDonation
-          ? AnnouncementDonationExperiment.paymentMetadata(prefs)
-          : const {},
+      donationCampaignMetadata: checkoutMetadata,
     );
   }
 }

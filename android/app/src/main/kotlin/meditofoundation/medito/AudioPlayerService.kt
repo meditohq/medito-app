@@ -24,6 +24,8 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.FilteringMediaSource
+import androidx.media3.exoplayer.source.SilenceMediaSource
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.MediaStyleNotificationHelper
@@ -269,8 +271,8 @@ class AudioPlayerService : MediaSessionService(), Player.Listener, MeditoAudioSe
         // persisted record; if it doesn't, the replay path handles it next launch.
         CoroutineScope(Dispatchers.Main).launch {
             meditoAudioApi?.handleCompletedTrack(completionData) { result ->
-                if (result.isSuccess) {
-                    SharedPreferencesManager.clearCompletionData(this@AudioPlayerService)
+                if (result.getOrNull() == true) {
+                    SharedPreferencesManager.clearCompletionData(this@AudioPlayerService, completionData)
                 }
             }
         }
@@ -758,6 +760,20 @@ class AudioPlayerService : MediaSessionService(), Player.Listener, MeditoAudioSe
     }
 
     private fun configurePrimaryPlaylist(mediaItem: MediaItem, mode: RepeatMode) {
+        val uri = mediaItem.localConfiguration?.uri
+        if (uri?.scheme == "medito" && uri.host == "timer") {
+            val durationMs = requireNotNull(uri.lastPathSegment?.toLongOrNull())
+            require(durationMs in 1..Long.MAX_VALUE / 1_000)
+            val timeline = SilenceMediaSource(durationMs * 1_000).apply {
+                updateMediaItem(mediaItem)
+            }
+            // With no audio track to render, Media3 uses its elapsed-time clock.
+            // Bells, ambient sound and completion still follow this timeline.
+            primaryPlayer.setMediaSource(FilteringMediaSource(timeline, emptySet()))
+            primaryPlayer.repeatMode = Player.REPEAT_MODE_OFF
+            return
+        }
+
         when (mode) {
             RepeatMode.NONE -> {
                 primaryPlayer.setMediaItem(mediaItem)

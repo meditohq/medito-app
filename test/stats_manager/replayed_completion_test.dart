@@ -1,14 +1,37 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:medito/constants/strings/shared_preference_constants.dart';
 import 'package:medito/constants/types/type_constants.dart';
 import 'package:medito/models/local_all_stats.dart';
 import 'package:medito/models/local_audio_completed.dart';
 import 'package:medito/utils/audio_completion_tracker.dart';
+import 'package:medito/utils/completed_tracks_storage.dart';
 import 'package:medito/utils/stats_manager.dart';
 import 'package:medito/utils/stats_updater.dart';
 import 'package:mockito/mockito.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 
 import '../stats_manager_test.mocks.dart';
+
+class _DelayedRemovalStore extends InMemorySharedPreferencesStore {
+  _DelayedRemovalStore() : super.empty();
+
+  final removalStarted = Completer<void>();
+  final finishRemoval = Completer<void>();
+
+  @override
+  Future<bool> setValue(String type, String key, Object value) async {
+    if (key.endsWith(CompletedTracksStorage.completedTracksKey) &&
+        value is List &&
+        value.isEmpty) {
+      removalStarted.complete();
+      await finishRemoval.future;
+    }
+    return super.setValue(type, key, value);
+  }
+}
 
 /// A completion the platform still has on disk is replayed on the next launch
 /// (Android persists it natively, iOS keeps a pending payload). By then the
@@ -31,8 +54,9 @@ void main() {
   Future<void> boot() async {
     mockStatsService = MockStatsService();
     when(mockStatsService.postStats(any)).thenAnswer((_) async {});
-    when(mockStatsService.fetchAllStats())
-        .thenAnswer((_) async => LocalAllStats.empty());
+    when(
+      mockStatsService.fetchAllStats(requireServer: anyNamed('requireServer')),
+    ).thenAnswer((_) async => LocalAllStats.empty());
 
     statsManager = StatsManager();
     statsManager.resetForTesting();
@@ -50,6 +74,7 @@ void main() {
   }
 
   setUp(() async {
+    clearRecordedCompletionsForTesting();
     SharedPreferences.setMockInitialValues({});
     await boot();
   });
@@ -168,7 +193,9 @@ void main() {
         TypeConstants.titleKey: 'Replayed',
       };
 
-      await handleStats(payload, statsManager: statsManager);
+      final recording = handleStats(payload, statsManager: statsManager);
+      expect(handleStats(payload, statsManager: statsManager), same(recording));
+      expect(await recording, isTrue);
       var stats = await statsManager.localAllStats;
       expect(stats.totalTracksCompleted, 1);
 
@@ -182,6 +209,185 @@ void main() {
       expect(stats.totalTracksCompleted, 1);
       expect(stats.totalTimeListened, durationMs);
     });
+
+    test('a completed session is saved while the upload is stalled', () async {
+      final upload = Completer<void>();
+      final uploadStarted = Completer<void>();
+      when(mockStatsService.postStats(any, requireUpload: true))
+          .thenAnswer((_) {
+            uploadStarted.complete();
+            return upload.future;
+          });
+      statsManager.setStatsForTesting(LocalAllStats.empty());
+      final payload = {
+        TypeConstants.trackIdKey: 'downloaded-track',
+        TypeConstants.durationIdKey: durationMs,
+        TypeConstants.fileIdKey: 'downloaded-file',
+        TypeConstants.timestampIdKey: completedAt.millisecondsSinceEpoch,
+      };
+
+      final completion = handleStats(payload, statsManager: statsManager);
+      try {
+        await uploadStarted.future;
+        expect(await completion.timeout(const Duration(seconds: 2)), isTrue);
+        final prefs = await SharedPreferences.getInstance();
+        final stored = prefs.getString(
+          SharedPreferenceConstants.localAllStatsKey,
+        );
+        expect(stored, contains('downloaded-track'));
+        final stats = await statsManager.readLocalStats();
+        expect(stats.totalTracksCompleted, 1);
+        expect(stats.totalTimeListened, durationMs);
+        expect(stats.streakCurrent, 1);
+      } finally {
+        upload.completeError(Exception('offline'));
+        await statsManager.flushPendingPost().catchError((Object _) {});
+      }
+    });
+
+    test('acknowledging a replay keeps newer queued completions', () async {
+      final platformStore = _DelayedRemovalStore();
+      SharedPreferences.setMockInitialValues({});
+      SharedPreferencesStorePlatform.instance = platformStore;
+      final replayStorage = await CompletedTracksStorage.create();
+      final playbackStorage = await CompletedTracksStorage.create();
+      final first = await replayStorage.addCompletedTrack({
+        TypeConstants.trackIdKey: 'first',
+      });
+      final removal = replayStorage.removePendingTracks([first]);
+      await platformStore.removalStarted.future;
+      final addingNext = playbackStorage.addCompletedTrack({
+        TypeConstants.trackIdKey: 'next',
+      });
+
+      // Allow the overlapping write to finish, if it was not serialized.
+      await Future<void>.delayed(Duration.zero);
+      platformStore.finishRemoval.complete();
+      await removal;
+      final next = await addingNext;
+
+      await (await SharedPreferences.getInstance()).reload();
+      expect(replayStorage.getPendingTracks(), [next]);
+    });
+
+    test(
+      'a failed upload is retried after restart with an empty server',
+      () async {
+        final recorded = LocalAudioCompleted(
+          id: trackId,
+          timestamp: completedAt.millisecondsSinceEpoch,
+        );
+        statsManager.setStatsForTesting(LocalAllStats.empty());
+        await statsManager.addAudioCompleted(
+          recorded,
+          durationMs,
+          deferUpload: true,
+        );
+        when(mockStatsService.fetchAllStats(requireServer: true))
+            .thenAnswer((_) async => LocalAllStats.empty());
+        when(mockStatsService.postStats(any, requireUpload: true))
+            .thenThrow(Exception('offline'));
+
+        await expectLater(statsManager.sync(), throwsException);
+
+        await restartProcess();
+        // Even if the history was already loaded and happened to have a recent
+        // sync timestamp, the upload recorded on disk is still owed.
+        expect(await statsManager.hasLocalStats(), isTrue);
+        await statsManager.setLastSyncedAtForTesting(completedAt);
+        when(mockStatsService.postStats(any, requireUpload: true))
+            .thenAnswer((_) async {});
+
+        await statsManager.sync();
+        final uploads = verify(
+          mockStatsService.postStats(captureAny, requireUpload: true),
+        ).captured.cast<LocalAllStats>();
+        expect(uploads, hasLength(2));
+        expect(uploads.last.audioCompleted!.single.toJson(), recorded.toJson());
+
+        await restartProcess();
+        await statsManager.sync();
+        verifyNever(mockStatsService.postStats(any, requireUpload: true));
+      },
+    );
+
+    test(
+      'retry keeps the saved completion after a remote stats adjustment',
+      () async {
+        final recorded = LocalAudioCompleted(
+          id: trackId,
+          timestamp: completedAt.millisecondsSinceEpoch,
+        );
+        statsManager.setStatsForTesting(LocalAllStats.empty());
+        await statsManager.addAudioCompleted(
+          recorded,
+          durationMs,
+          deferUpload: true,
+        );
+        final adjustment = LocalAudioCompleted(
+          id: 'dummy-track-edit',
+          timestamp: completedAt.millisecondsSinceEpoch,
+        );
+        when(mockStatsService.fetchAllStats(requireServer: true)).thenAnswer(
+          (_) async => LocalAllStats.empty().copyWith(
+            audioCompleted: [adjustment],
+            totalTracksCompleted: 1,
+            updated: adjustment.timestamp,
+          ),
+        );
+
+        await statsManager.sync();
+
+        final uploaded =
+            verify(mockStatsService.postStats(captureAny, requireUpload: true))
+                    .captured
+                    .single
+                as LocalAllStats;
+        expect(
+          uploaded.audioCompleted!.map((session) => session.id),
+          unorderedEquals([trackId, adjustment.id]),
+        );
+      },
+    );
+
+    test(
+      'a stale upload cannot clear the upload started after reset',
+      () async {
+        final oldUpload = Completer<void>();
+        final newUpload = Completer<void>();
+        when(mockStatsService.postStats(any))
+            .thenAnswer((_) => oldUpload.future);
+        statsManager.setStatsForTesting(LocalAllStats.empty());
+        final recorded = LocalAudioCompleted(
+          id: trackId,
+          timestamp: completedAt.millisecondsSinceEpoch,
+        );
+        await statsManager.addAudioCompleted(
+          recorded,
+          durationMs,
+          skipPost: true,
+        );
+        final oldFlush = statsManager.flushPendingPost();
+
+        await restartProcess();
+        when(mockStatsService.postStats(any))
+            .thenAnswer((_) => newUpload.future);
+        await statsManager.addAudioCompleted(
+          recorded.copyWith(id: 'another-track'),
+          durationMs,
+          skipPost: true,
+        );
+        final newFlush = statsManager.flushPendingPost();
+        expect(newFlush, isNot(same(oldFlush)));
+
+        oldUpload.complete();
+        await oldFlush;
+        expect(statsManager.flushPendingPost(), same(newFlush));
+        newUpload.complete();
+        await newFlush;
+        verify(mockStatsService.postStats(any)).called(2);
+      },
+    );
 
     test(
       'a replay retries the POST that failed after the local save',

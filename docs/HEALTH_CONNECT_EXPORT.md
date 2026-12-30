@@ -7,7 +7,8 @@ fields below to tell which meditation was completed.
 
 | Field | Value |
 |---|---|
-| `startTime` / `endTime` | Start and end of the session (UTC offset). |
+| `startTime` / `endTime` | Start and end of the session as unchanged UTC instants. |
+| `startZoneOffset` / `endZoneOffset` | Offsets for those instants, calculated separately using the Android device’s time zone at export. The original zone is unavailable if it changed before a delayed export. Existing records are not rewritten. |
 | `title` | Track name, e.g. `Body Scan`. Timer sessions use the timer's localized name (e.g. `Timer`, `Stopwatch`). `Medito` when the name isn't known (e.g. sessions completed before this was added). |
 | `notes` | Semicolon-separated `key=value` ids, e.g. `trackId=abc123;fileId=def456`. Keys with no value are left out, and `notes` is null when there are none. |
 | `metadata.clientRecordId` | `medito-<endEpochMs>`. Re-syncing the same session never creates a duplicate record. |

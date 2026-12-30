@@ -74,15 +74,21 @@ void main() {
         .setMockMethodCallHandler(channel, (call) async {
           if (call.method == 'takePendingSessions') return pending.toList();
           if (call.method == 'acknowledgeSessions') {
+            final keys = (call.arguments as Map)['keys'] as List;
+            bool matches(Map<String, Object> session) =>
+                keys.contains('${session['trackId']}|${session['timestamp']}');
             // The acknowledgement must follow the durable local stats save.
-            if (pending.single['accountId'] == 'account') {
+            final hasLocalSession = pending.where(matches).any(
+              (row) => row['accountId'] == 'account',
+            );
+            if (hasLocalSession) {
               expect(
                 prefs.getString(SharedPreferenceConstants.localAllStatsKey),
                 isNotNull,
               );
             }
             if (failAck) throw PlatformException(code: 'ack_failed');
-            pending.clear();
+            pending.removeWhere(matches);
             return true;
           }
           throw StateError('Unexpected method ${call.method}');
@@ -151,12 +157,38 @@ void main() {
   );
 
   test(
-    'offline upload does not prevent local recording or acknowledgement',
+    'acknowledged Watch sessions retry a failed batch upload after restart',
     () async {
-      when(service.postStats(any)).thenThrow(Exception('offline'));
+      pending.add({...pending.single, 'trackId': 'watch-track-2'});
+      when(service.postStats(any, requireUpload: true))
+          .thenThrow(Exception('offline'));
       await container.read(watchCompletionSyncProvider).drainPendingSessions();
       expect(pending, isEmpty);
-      expect(manager.currentStats!.totalTracksCompleted, 1);
+      expect(manager.currentStats!.totalTracksCompleted, 2);
+      verify(service.postStats(any, requireUpload: true)).called(1);
+
+      await Future<void>.delayed(Duration.zero);
+      await prefs.reload();
+      manager.resetForTesting();
+      await manager.initializeForTesting(statsService: service);
+      await manager.setLastSyncedAtForTesting(DateTime.now());
+      when(service.fetchAllStats(requireServer: true))
+          .thenAnswer((_) async => LocalAllStats.empty());
+      when(service.postStats(any, requireUpload: true))
+          .thenAnswer((_) async {});
+
+      await manager.sync();
+
+      final uploaded =
+          verify(service.postStats(captureAny, requireUpload: true))
+                  .captured
+                  .single
+              as LocalAllStats;
+      expect(
+        uploaded.audioCompleted!.map((session) => session.id),
+        unorderedEquals(['watch-track', 'watch-track-2']),
+      );
+      expect(uploaded.totalTimeListened, 1200000);
     },
   );
 
