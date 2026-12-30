@@ -908,8 +908,12 @@ class AudioPlayerService : MediaSessionService(), Player.Listener, MeditoAudioSe
 
             return true
         } catch (e: Exception) {
-            Log.e(TAG, "❌ Error in playAudio: ${e.message}")
-            e.printStackTrace()
+            if (isPersonal) {
+                Log.e(TAG, "❌ Error in playAudio for personal audio: ${e.javaClass.simpleName}")
+            } else {
+                Log.e(TAG, "❌ Error in playAudio: ${e.message}")
+                e.printStackTrace()
+            }
             return false
         }
     }

@@ -235,20 +235,22 @@ class PersonalAudioRepository {
         dir,
         fallbackTitle: fallbackTitle,
       );
-      PersonalAudioTrack? removed;
+      final removed = <PersonalAudioTrack>[];
       final remaining = <PersonalAudioTrack>[];
       for (final track in current) {
         if (track.id == id) {
-          removed = track;
+          removed.add(track);
         } else {
           remaining.add(track);
         }
       }
-      final target = removed;
       final filesToDelete = <File>[];
-      if (target != null && isValidStoredPersonalAudioFileName(target.fileName)) {
-        filesToDelete.add(File(_childPath(dir, target.fileName)));
-      } else {
+      for (final target in removed) {
+        if (isValidStoredPersonalAudioFileName(target.fileName)) {
+          filesToDelete.add(File(_childPath(dir, target.fileName)));
+        }
+      }
+      if (filesToDelete.isEmpty) {
         // Fallback when the track was missing from a rebuilt index (e.g., an
         // earlier probe failure skipped it): match saved files by exact stem.
         await for (final entry in _listCandidateFiles(dir)) {
@@ -284,8 +286,7 @@ class PersonalAudioRepository {
     final indexFile = File(_childPath(dir, indexFileName));
     if (!indexFile.existsSync()) {
       // If index.json was lost (e.g., partial crash or manual removal) while
-      // saved audio files remain on disk, rebuild the index before cleanup can
-      // treat them as orphans.
+      // saved audio files remain on disk, rebuild the index from those files.
       final recovered = await _rebuildTracksFromSavedFiles(
         dir,
         fallbackTitle: fallbackTitle,
