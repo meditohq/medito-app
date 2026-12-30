@@ -14,14 +14,6 @@ const kPersonalAudioSessionIdPrefix = 'personal-';
 const kPersonalAudioAnalyticsFileId = 'personal';
 const kPersonalAudioAnalyticsGuide = 'personal';
 
-/// Whether personal audio completions are included in remote stats uploads.
-///
-/// Kept `false` until the backend stats API is confirmed to accept
-/// `personal-<seconds>` IDs and reconcile repeated same-day sessions cleanly.
-/// Local stats, streaks, consistency score, calendar history, home widgets, and
-/// Apple Health / Health Connect export still record personal sessions.
-const kSyncPersonalSessions = false;
-
 /// Cross-platform audio extensions supported identically by Android Media3 and
 /// iOS AVFoundation (`just_audio`).
 const kSupportedPersonalAudioExtensions = {'mp3', 'm4a', 'aac', 'wav'};

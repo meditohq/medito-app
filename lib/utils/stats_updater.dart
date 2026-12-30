@@ -376,12 +376,8 @@ Future<bool> handleRepeatPlaythrough(
     });
 
     statsManager ??= StatsManager()..initialize();
-    final isPersonal = isPersonalAudioSessionId(
-      '${payload[TypeConstants.trackIdKey]}',
-    );
     await statsManager.addRepeatListeningTime(
       payload[TypeConstants.durationIdKey] as int,
-      isPersonalAudio: isPersonal,
     );
     AppLogger.d(
       'STATS',
