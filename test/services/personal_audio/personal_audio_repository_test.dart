@@ -141,7 +141,7 @@ void main() {
     expect(await repo.loadEntries(), isEmpty);
   });
 
-  test('rejects unsupported extension and cleans up staged file', () async {
+  test('rejects unsupported extension and leaves non-expected staged path untouched', () async {
     late String stagedPath;
     platform.onPick = (targetBasePath) {
       stagedPath = '$targetBasePath.part.ogg';
@@ -164,7 +164,9 @@ void main() {
         ),
       ),
     );
-    expect(File(stagedPath).existsSync(), isFalse);
+    // Unsupported extensions are never staged by native bridges, and the repo
+    // refuses to delete any path that does not match an expected staged file.
+    expect(File(stagedPath).existsSync(), isTrue);
   });
 
   test('renames and deletes tracks cleanly', () async {
@@ -339,8 +341,120 @@ void main() {
 
       final entries = await buildRepo().loadEntries();
       expect(entries.length, 1);
-      expect(entries.single.track.fileName, 'existing_2.wav');
+      expect(
+        entries.single.track.fileName,
+        'existing_2.wav',
+      );
       expect(File('${tempDir.path}/index.json.corrupt').existsSync(), isTrue);
+    },
+  );
+
+  test(
+    'preserves saved audio files if index write fails during recovery and recovers on Retry',
+    () async {
+      final saved = File('${tempDir.path}/saved_old.mp3')
+        ..writeAsBytesSync(const [1, 2, 3, 4]);
+      final twoHoursAgo = DateTime.fromMillisecondsSinceEpoch(
+        nowMs - const Duration(hours: 2).inMilliseconds,
+        isUtc: true,
+      );
+      saved.setLastModifiedSync(twoHoursAgo);
+      File('${tempDir.path}/index.json').writeAsStringSync('{corrupt');
+
+      // Block index.json.tmp write to simulate disk-full / transient write error.
+      final blockingTmp = Directory('${tempDir.path}/index.json.tmp')
+        ..createSync();
+
+      final repo = buildRepo();
+      await expectLater(
+        repo.loadEntries(),
+        throwsA(
+          isA<PersonalAudioException>().having(
+            (e) => e.code,
+            'code',
+            PersonalAudioErrorCode.storageUnavailable,
+          ),
+        ),
+      );
+      // Original index.json was not deleted when the replacement write failed.
+      expect(File('${tempDir.path}/index.json').existsSync(), isTrue);
+      expect(saved.existsSync(), isTrue);
+
+      // Transient write error clears -> Retry recovers the saved audio file.
+      blockingTmp.deleteSync();
+      final afterRetry = await repo.loadEntries();
+      expect(saved.existsSync(), isTrue);
+      expect(afterRetry.length, 1);
+      expect(afterRetry.single.track.fileName, 'saved_old.mp3');
+    },
+  );
+
+  test(
+    'rebuilds index when index.json is missing while saved audio files exist on disk',
+    () async {
+      final saved = File('${tempDir.path}/orphaned_saved.m4a')
+        ..writeAsBytesSync(const [1, 2, 3, 4]);
+      final twoHoursAgo = DateTime.fromMillisecondsSinceEpoch(
+        nowMs - const Duration(hours: 2).inMilliseconds,
+        isUtc: true,
+      );
+      saved.setLastModifiedSync(twoHoursAgo);
+
+      final entries = await buildRepo().loadEntries();
+      expect(saved.existsSync(), isTrue);
+      expect(entries.length, 1);
+      expect(entries.single.track.fileName, 'orphaned_saved.m4a');
+      expect(File('${tempDir.path}/index.json').existsSync(), isTrue);
+    },
+  );
+
+  test(
+    'does not delete files outside storageDir via .. traversal or unrelated files inside storageDir on stagedPath mismatch',
+    () async {
+      final outsideVictim = File(
+        '${tempDir.parent.path}/outside_victim_${DateTime.now().microsecondsSinceEpoch}.mp3',
+      )..writeAsBytesSync(const [1, 2, 3]);
+      addTearDown(() {
+        if (outsideVictim.existsSync()) outsideVictim.deleteSync();
+      });
+      final existingTrack = File('${tempDir.path}/existing_track.mp3')
+        ..writeAsBytesSync(const [4, 5, 6]);
+
+      final repo = buildRepo();
+      final leafName = outsideVictim.uri.pathSegments.last;
+      platform.onPick = (_) => StagedPersonalAudioPick(
+        stagedPath: '${tempDir.path}/../$leafName',
+        displayName: leafName,
+        extension: 'mp3',
+      );
+      await expectLater(
+        repo.importTrack(),
+        throwsA(
+          isA<PersonalAudioException>().having(
+            (e) => e.code,
+            'code',
+            PersonalAudioErrorCode.copyFailed,
+          ),
+        ),
+      );
+      expect(outsideVictim.existsSync(), isTrue);
+
+      platform.onPick = (_) => StagedPersonalAudioPick(
+        stagedPath: existingTrack.path,
+        displayName: 'existing_track.mp3',
+        extension: 'mp3',
+      );
+      await expectLater(
+        repo.importTrack(),
+        throwsA(
+          isA<PersonalAudioException>().having(
+            (e) => e.code,
+            'code',
+            PersonalAudioErrorCode.copyFailed,
+          ),
+        ),
+      );
+      expect(existingTrack.existsSync(), isTrue);
     },
   );
 

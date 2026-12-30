@@ -78,7 +78,11 @@ class _FakePersonalAudioRepository extends PersonalAudioRepository {
   }
 
   @override
-  Future<void> renameTrack(String id, String newTitle) async {
+  Future<void> renameTrack(
+    String id,
+    String newTitle, {
+    String fallbackTitle = PersonalAudioRepository.defaultFallbackTitle,
+  }) async {
     lastRenamedId = id;
     lastRenamedTitle = newTitle;
     _entries = [
@@ -95,7 +99,10 @@ class _FakePersonalAudioRepository extends PersonalAudioRepository {
   }
 
   @override
-  Future<void> deleteTrack(String id) async {
+  Future<void> deleteTrack(
+    String id, {
+    String fallbackTitle = PersonalAudioRepository.defaultFallbackTitle,
+  }) async {
     lastDeletedId = id;
     _entries = _entries.where((entry) => entry.track.id != id).toList();
   }

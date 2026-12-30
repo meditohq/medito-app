@@ -117,10 +117,10 @@ class PersonalAudioBridge(
         scope.launch(Dispatchers.IO) {
             var stagedFile: File? = null
             try {
-                val displayName = queryDisplayName(uri) ?: "Personal meditation"
+                val displayName = queryDisplayName(uri) ?: ""
                 val extension = resolveAllowedExtension(uri, displayName, pending.allowedExtensions)
                 if (extension == null) {
-                    withContext(Dispatchers.Main) {
+                    withContext(NonCancellable + Dispatchers.Main.immediate) {
                         pending.result.error("unsupported_format", "Unsupported audio format", null)
                     }
                     return@launch

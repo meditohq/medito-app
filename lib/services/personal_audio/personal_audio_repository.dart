@@ -25,7 +25,7 @@ class PersonalAudioRepository {
   static const corruptIndexFileName = 'index.json.corrupt';
   static const indexSchemaVersion = 1;
   static const _stalePartMaxAge = Duration(hours: 1);
-  static const _defaultFallbackTitle = 'Personal meditation';
+  static const defaultFallbackTitle = 'Personal meditation';
 
   final PersonalAudioPlatform platform;
   final AudioDurationProber durationProber;
@@ -50,8 +50,13 @@ class PersonalAudioRepository {
     if (!dir.existsSync()) {
       await dir.create(recursive: true);
     }
-    _cachedStorageDir = dir.path;
-    return dir.path;
+    var normalized = dir.absolute.path;
+    while (normalized.length > 1 &&
+        normalized.endsWith(Platform.pathSeparator)) {
+      normalized = normalized.substring(0, normalized.length - 1);
+    }
+    _cachedStorageDir = normalized;
+    return normalized;
   }
 
   String _childPath(String dir, String leaf) =>
@@ -60,7 +65,7 @@ class PersonalAudioRepository {
   /// Loads all saved personal audio entries, ordered newest first, and sweeps
   /// any stale `.part` staging files or orphaned audio copies left by a crash.
   Future<List<PersonalAudioEntry>> loadEntries({
-    String fallbackTitle = _defaultFallbackTitle,
+    String fallbackTitle = defaultFallbackTitle,
   }) => _enqueue(() async {
     final dir = await _storageDir();
     final tracks = await _readIndexOrRecover(dir, fallbackTitle: fallbackTitle);
@@ -80,7 +85,7 @@ class PersonalAudioRepository {
   /// promotes the staged `.part.<ext>` file atomically, and persists the
   /// updated index. Returns `null` when the user cancels the picker.
   Future<PersonalAudioEntry?> importTrack({
-    String fallbackTitle = _defaultFallbackTitle,
+    String fallbackTitle = defaultFallbackTitle,
   }) async {
     final dir = await _storageDir();
     final id = _idGenerator();
@@ -96,12 +101,12 @@ class PersonalAudioRepository {
     final ext = normalizeSupportedAudioExtension(picked.extension);
     final expectedStagedPath = ext == null
         ? null
-        : '$targetBasePath.part.$ext';
+        : File('$targetBasePath.part.$ext').absolute.path;
     final normalizedPicked = File(picked.stagedPath).absolute.path;
-    final normalizedDirPrefix =
-        '${Directory(dir).absolute.path}${Platform.pathSeparator}';
-    final isContained = normalizedPicked.startsWith(normalizedDirPrefix);
-    final stagedFile = isContained ? File(normalizedPicked) : null;
+    final stagedFile =
+        expectedStagedPath != null && normalizedPicked == expectedStagedPath
+        ? File(normalizedPicked)
+        : null;
     if (stagedFile != null) {
       _inFlightPaths.add(stagedFile.path);
     }
@@ -113,9 +118,7 @@ class PersonalAudioRepository {
           PersonalAudioErrorCode.unsupportedFormat,
         );
       }
-      if (stagedFile == null ||
-          expectedStagedPath == null ||
-          normalizedPicked != File(expectedStagedPath).absolute.path) {
+      if (stagedFile == null) {
         throw const PersonalAudioException(PersonalAudioErrorCode.copyFailed);
       }
       if (!stagedFile.existsSync()) {
@@ -187,14 +190,21 @@ class PersonalAudioRepository {
   }
 
   /// Renames an existing track in the local index.
-  Future<void> renameTrack(String id, String newTitle) async {
+  Future<void> renameTrack(
+    String id,
+    String newTitle, {
+    String fallbackTitle = defaultFallbackTitle,
+  }) async {
     final trimmed = newTitle.trim();
     if (trimmed.isEmpty) {
       throw const PersonalAudioException(PersonalAudioErrorCode.invalidTitle);
     }
     final dir = await _storageDir();
     await _enqueue(() async {
-      final current = await _readIndexOrRecover(dir);
+      final current = await _readIndexOrRecover(
+        dir,
+        fallbackTitle: fallbackTitle,
+      );
       final updated = [
         for (final track in current)
           if (track.id == id) track.copyWith(title: trimmed) else track,
@@ -207,10 +217,16 @@ class PersonalAudioRepository {
   ///
   /// Deletes the audio file before updating the index so a filesystem failure
   /// never silently leaves a private recording behind while reporting removal.
-  Future<void> deleteTrack(String id) async {
+  Future<void> deleteTrack(
+    String id, {
+    String fallbackTitle = defaultFallbackTitle,
+  }) async {
     final dir = await _storageDir();
     await _enqueue(() async {
-      final current = await _readIndexOrRecover(dir);
+      final current = await _readIndexOrRecover(
+        dir,
+        fallbackTitle: fallbackTitle,
+      );
       PersonalAudioTrack? removed;
       final remaining = <PersonalAudioTrack>[];
       for (final track in current) {
@@ -239,10 +255,28 @@ class PersonalAudioRepository {
 
   Future<List<PersonalAudioTrack>> _readIndexOrRecover(
     String dir, {
-    String fallbackTitle = _defaultFallbackTitle,
+    String fallbackTitle = defaultFallbackTitle,
   }) async {
     final indexFile = File(_childPath(dir, indexFileName));
-    if (!indexFile.existsSync()) return <PersonalAudioTrack>[];
+    if (!indexFile.existsSync()) {
+      // If index.json was lost (e.g., partial crash or manual removal) while
+      // saved audio files remain on disk, rebuild the index before cleanup can
+      // treat them as orphans.
+      final recovered = await _rebuildTracksFromSavedFiles(
+        dir,
+        fallbackTitle: fallbackTitle,
+      );
+      if (recovered.isNotEmpty) {
+        try {
+          await _writeIndexAtomically(dir, recovered);
+        } catch (_) {
+          throw const PersonalAudioException(
+            PersonalAudioErrorCode.storageUnavailable,
+          );
+        }
+      }
+      return recovered;
+    }
 
     final Uint8List rawBytes;
     try {
@@ -273,27 +307,26 @@ class PersonalAudioRepository {
     );
   }
 
-  /// Sets an unreadable or corrupt `index.json` aside as `index.json.corrupt`
-  /// and rebuilds the index from valid saved audio files still present in [dir]
-  /// so loading, Retry, and future imports recover automatically.
+  /// Copies an unreadable or corrupt `index.json` aside as `index.json.corrupt`
+  /// and atomically replaces `index.json` with a rebuilt list from valid saved
+  /// audio files in [dir] so loading, Retry, and future imports recover without
+  /// ever leaving `index.json` missing on a failed write.
   Future<List<PersonalAudioTrack>> _quarantineAndRebuildIndex(
     String dirPath,
     File indexFile, {
     required String fallbackTitle,
   }) async {
-    // Rebuild first before touching index.json so a failure mid-rebuild leaves
-    // the original file intact instead of dropping it before a replacement is
-    // ready.
     try {
       final recovered = await _rebuildTracksFromSavedFiles(
         dirPath,
         fallbackTitle: fallbackTitle,
       );
       final quarantine = File(_childPath(dirPath, corruptIndexFileName));
-      await _safeDelete(quarantine);
       if (indexFile.existsSync()) {
-        await indexFile.rename(quarantine.path);
+        await indexFile.copy(quarantine.path);
       }
+      // Atomically replaces index.json via tmp rename; if this throws, the
+      // original index.json stays in place so the next Retry can recover again.
       await _writeIndexAtomically(dirPath, recovered);
       return recovered;
     } catch (_) {
@@ -303,31 +336,36 @@ class PersonalAudioRepository {
     }
   }
 
+  Stream<({File file, String leaf})> _listCandidateFiles(String dirPath) async* {
+    final dir = Directory(dirPath);
+    if (!dir.existsSync()) return;
+    await for (final entity in dir.list(followLinks: false)) {
+      if (entity is! File) continue;
+      if (_inFlightPaths.contains(entity.absolute.path)) continue;
+      final leaf = entity.uri.pathSegments.isEmpty
+          ? ''
+          : entity.uri.pathSegments.last;
+      yield (file: entity, leaf: leaf);
+    }
+  }
+
   Future<List<PersonalAudioTrack>> _rebuildTracksFromSavedFiles(
     String dirPath, {
     required String fallbackTitle,
   }) async {
-    final dir = Directory(dirPath);
-    if (!dir.existsSync()) return <PersonalAudioTrack>[];
-
     final effectiveFallback = fallbackTitle.trim().isEmpty
-        ? _defaultFallbackTitle
+        ? defaultFallbackTitle
         : fallbackTitle.trim();
     final recovered = <PersonalAudioTrack>[];
 
-    await for (final entity in dir.list(followLinks: false)) {
-      if (entity is! File) continue;
-      final absPath = entity.absolute.path;
-      if (_inFlightPaths.contains(absPath)) continue;
-      final leaf = entity.uri.pathSegments.isEmpty
-          ? ''
-          : entity.uri.pathSegments.last;
+    await for (final entry in _listCandidateFiles(dirPath)) {
+      final leaf = entry.leaf;
       if (!isValidStoredPersonalAudioFileName(leaf)) continue;
 
       try {
-        final stat = await entity.stat();
+        final stat = await entry.file.stat();
         if (stat.size <= 0 || stat.size > kMaxPersonalAudioFileBytes) continue;
-        final duration = await durationProber.probeDuration(entity.path);
+        final duration = await durationProber.probeDuration(entry.file.path);
         if (duration == null || duration <= Duration.zero) continue;
         final dot = leaf.lastIndexOf('.');
         final id = dot > 0 ? leaf.substring(0, dot) : leaf;
@@ -371,17 +409,10 @@ class PersonalAudioRepository {
     String dirPath,
     List<PersonalAudioTrack> indexedTracks,
   ) async {
-    final dir = Directory(dirPath);
-    if (!dir.existsSync()) return;
     final indexedNames = {for (final t in indexedTracks) t.fileName};
     final cutoff = _clock().toUtc().subtract(_stalePartMaxAge);
-    await for (final entity in dir.list(followLinks: false)) {
-      if (entity is! File) continue;
-      final absPath = entity.absolute.path;
-      if (_inFlightPaths.contains(absPath)) continue;
-      final leaf = entity.uri.pathSegments.isEmpty
-          ? ''
-          : entity.uri.pathSegments.last;
+    await for (final entry in _listCandidateFiles(dirPath)) {
+      final leaf = entry.leaf;
       if (leaf == indexFileName ||
           leaf == '$indexFileName.tmp' ||
           leaf == corruptIndexFileName) {
@@ -393,9 +424,9 @@ class PersonalAudioRepository {
           !indexedNames.contains(leaf);
       if (!isPart && !isOrphanAudio) continue;
       try {
-        final modified = (await entity.stat()).modified.toUtc();
+        final modified = (await entry.file.stat()).modified.toUtc();
         if (modified.isBefore(cutoff)) {
-          await _safeDelete(entity);
+          await _safeDelete(entry.file);
         }
       } catch (_) {
         // Ignore transient filesystem errors during opportunistic cleanup.

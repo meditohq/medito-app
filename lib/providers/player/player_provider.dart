@@ -283,7 +283,9 @@ class PlayerProvider extends Notifier<PlaybackRequest?> {
       } catch (e) {
         AppLogger.e(
           'PLAYER',
-          'Error playing audio (attempt ${attempt + 1}): $e',
+          isPersonal
+              ? 'Error playing personal audio (attempt ${attempt + 1}): ${e.runtimeType}'
+              : 'Error playing audio (attempt ${attempt + 1}): $e',
         );
 
         if (attempt < maxAttempts - 1) {
