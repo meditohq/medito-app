@@ -79,19 +79,24 @@ class FavoritesViewState extends ConsumerState<FavoritesView> {
       bottomNavigationBar: SingleBackButtonActionBar(
         onBackPressed: () => Navigator.pop(context),
       ),
-      body: AdaptivePageBody(
-        maxWidth: 760,
-        child: RefreshIndicator(
-          key: _refreshKey,
-          onRefresh: _onRefresh,
-          child: favoritesState.when(
-            data: (favorites) => _buildFavoritesContent(favorites, statsState),
-            loading: () => Center(
-              child: CircularProgressIndicator(
-                semanticsLabel: AppLocalizations.of(context)!.loading,
+      // iPhone Duo's status bar is a strip down the right edge.
+      body: SafeArea(
+        top: false,
+        bottom: false,
+        child: AdaptivePageBody(
+          maxWidth: 760,
+          child: RefreshIndicator(
+            key: _refreshKey,
+            onRefresh: _onRefresh,
+            child: favoritesState.when(
+              data: (favorites) => _buildFavoritesContent(favorites, statsState),
+              loading: () => Center(
+                child: CircularProgressIndicator(
+                  semanticsLabel: AppLocalizations.of(context)!.loading,
+                ),
               ),
+              error: (error, stack) => _buildErrorState(),
             ),
-            error: (error, stack) => _buildErrorState(),
           ),
         ),
       ),

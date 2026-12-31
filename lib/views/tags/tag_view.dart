@@ -50,41 +50,46 @@ class _TagViewState extends ConsumerState<TagView> {
           ),
         ],
       ),
-      body: AdaptivePageBody(
-        maxWidth: 760,
-        child: tracksAsync.when(
-          data: (tracks) {
-            if (tracks.isEmpty) {
-              return Center(
-                child: Text(
-                  AppLocalizations.of(context)!.tagNoTracks,
-                  style: context.text.bodySmall,
-                ),
-              );
-            }
-            return CustomScrollView(
-              slivers: [
-                TrackListSliver(
-                  tracks: tracks,
-                  sessionSource: SessionOrigin.tag,
-                ),
-                SliverPadding(
-                  padding: EdgeInsets.only(
-                    bottom: MediaQuery.paddingOf(context).bottom + padding16,
+      // iPhone Duo's status bar is a strip down the right edge.
+      body: SafeArea(
+        top: false,
+        bottom: false,
+        child: AdaptivePageBody(
+          maxWidth: 760,
+          child: tracksAsync.when(
+            data: (tracks) {
+              if (tracks.isEmpty) {
+                return Center(
+                  child: Text(
+                    AppLocalizations.of(context)!.tagNoTracks,
+                    style: context.text.bodySmall,
                   ),
-                ),
-              ],
-            );
-          },
-          loading: () => Center(
-            child: CircularProgressIndicator(
-              semanticsLabel: AppLocalizations.of(context)!.loading,
+                );
+              }
+              return CustomScrollView(
+                slivers: [
+                  TrackListSliver(
+                    tracks: tracks,
+                    sessionSource: SessionOrigin.tag,
+                  ),
+                  SliverPadding(
+                    padding: EdgeInsets.only(
+                      bottom: MediaQuery.paddingOf(context).bottom + padding16,
+                    ),
+                  ),
+                ],
+              );
+            },
+            loading: () => Center(
+              child: CircularProgressIndicator(
+                semanticsLabel: AppLocalizations.of(context)!.loading,
+              ),
             ),
-          ),
-          error: (err, _) => MeditoErrorWidget(
-            error: err is AppError ? err : const UnknownError(),
-            isScaffold: false,
-            onTap: () => ref.invalidate(tagTracksProvider(widget.tag.id)),
+            error: (err, _) => MeditoErrorWidget(
+              error: err is AppError ? err : const UnknownError(),
+              isScaffold: false,
+              onTap: () => ref.invalidate(tagTracksProvider(widget.tag.id)),
+            ),
           ),
         ),
       ),

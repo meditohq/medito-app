@@ -105,80 +105,85 @@ class _DownloadsViewState extends ConsumerState<DownloadsView>
         ],
       ),
       key: scaffoldKey,
-      body: AdaptivePageBody(
-        maxWidth: 760,
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _downloadTab(
-                      false,
-                      AppLocalizations.of(context)!.onPhone,
-                    ),
-                  ),
-                  Expanded(
-                    child: _downloadTab(
-                      true,
-                      AppLocalizations.of(context)!.onWatch,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (_selecting)
+      // iPhone Duo's status bar is a strip down the right edge.
+      body: SafeArea(
+        top: false,
+        bottom: false,
+        child: AdaptivePageBody(
+          maxWidth: 760,
+          child: Column(
+            children: [
               Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 8,
-                ),
-                child: FilledButton.icon(
-                  onPressed: _selected.isEmpty || _sendingSelection
-                      ? null
-                      : () => _sendSelection(downloadedTracks.value ?? []),
-                  icon: _sendingSelection
-                      ? _loadingIndicator()
-                      : const Icon(Icons.watch_outlined),
-                  label: Text(
-                    _sendingSelection
-                        ? AppLocalizations.of(context)!.sendingToWatch
-                        : AppLocalizations.of(context)!.sendToWatch,
-                  ),
-                ),
-              ),
-            Expanded(
-              child: _onWatch
-                  ? _watchList(watch)
-                  : downloadedTracks.when(
-                      skipLoadingOnRefresh: false,
-                      data: (data) {
-                        if (data.isEmpty) {
-                          return _getEmptyWidget();
-                        }
-
-                        return _getDownloadList(data);
-                      },
-                      error: (err, stack) {
-                        final error = err is AppError
-                            ? err
-                            : const UnknownError();
-
-                        return MeditoErrorWidget(
-                          error: error,
-                          onTap: () => ref.refresh(downloadedTracksProvider),
-                        );
-                      },
-                      loading: () => Semantics(
-                        container: true,
-                        excludeSemantics: true,
-                        label: AppLocalizations.of(context)!.loading,
-                        child: const DownloadListShimmer(),
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: _downloadTab(
+                        false,
+                        AppLocalizations.of(context)!.onPhone,
                       ),
                     ),
-            ),
-          ],
+                    Expanded(
+                      child: _downloadTab(
+                        true,
+                        AppLocalizations.of(context)!.onWatch,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (_selecting)
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
+                  child: FilledButton.icon(
+                    onPressed: _selected.isEmpty || _sendingSelection
+                        ? null
+                        : () => _sendSelection(downloadedTracks.value ?? []),
+                    icon: _sendingSelection
+                        ? _loadingIndicator()
+                        : const Icon(Icons.watch_outlined),
+                    label: Text(
+                      _sendingSelection
+                          ? AppLocalizations.of(context)!.sendingToWatch
+                          : AppLocalizations.of(context)!.sendToWatch,
+                    ),
+                  ),
+                ),
+              Expanded(
+                child: _onWatch
+                    ? _watchList(watch)
+                    : downloadedTracks.when(
+                        skipLoadingOnRefresh: false,
+                        data: (data) {
+                          if (data.isEmpty) {
+                            return _getEmptyWidget();
+                          }
+
+                          return _getDownloadList(data);
+                        },
+                        error: (err, stack) {
+                          final error = err is AppError
+                              ? err
+                              : const UnknownError();
+
+                          return MeditoErrorWidget(
+                            error: error,
+                            onTap: () => ref.refresh(downloadedTracksProvider),
+                          );
+                        },
+                        loading: () => Semantics(
+                          container: true,
+                          excludeSemantics: true,
+                          label: AppLocalizations.of(context)!.loading,
+                          child: const DownloadListShimmer(),
+                        ),
+                      ),
+              ),
+            ],
+          ),
         ),
       ),
     );

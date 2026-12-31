@@ -707,7 +707,8 @@ jobs:
   ios-smoke-test:
     name: iOS – Smoke Test
     if: github.event_name != 'workflow_dispatch' || inputs.ios_testflight || inputs.ios_appstore
-    runs-on: macos-latest
+    # macos-latest is macOS 26, which has no Xcode 27.
+    runs-on: xcode-27
     environment: prod
     # The XCTest driver Maestro installs can take well over its default
     # startup timeout on a cold CI simulator ("iOS driver not ready in time",
@@ -720,10 +721,13 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Select Xcode (Icon Composer requires 26+)
+      # iPhone Duo only gives the whole inner display to apps built with the
+      # iOS 27.1 SDK; older SDKs run in a phone-sized window (#939). Pinned so
+      # that a runner image update can't change the release SDK.
+      - name: Select Xcode (iPhone Duo requires 27.1+)
         uses: maxim-lobanov/setup-xcode@v1.7.0
         with:
-          xcode-version: 'latest-stable'
+          xcode-version: '27.1'
 
       # Cache the Flutter SDK ourselves: flutter-action v2.12.0's built-in cache
       # keys on hashFiles('**/pubspec.lock'), which is re-evaluated after the
@@ -760,7 +764,7 @@ jobs:
         uses: actions/cache@v6.1.0
         with:
           path: build/ios/iphonesimulator/Medito Dev.app
-          key: ${{ runner.os }}-ios-app-${{ hashFiles('lib/**/*.dart', 'pubspec.lock', 'ios/Podfile.lock', 'ios/Runner.xcodeproj/project.pbxproj', 'ios/Runner/**', 'ios/MeditoWidget/**', 'ios/*.entitlements', 'ios/*.plist') }}
+          key: ${{ runner.os }}-ios-app-xcode27.1-${{ hashFiles('lib/**/*.dart', 'pubspec.lock', 'ios/Podfile.lock', 'ios/Runner.xcodeproj/project.pbxproj', 'ios/Runner/**', 'ios/MeditoWidget/**', 'ios/*.entitlements', 'ios/*.plist') }}
 
       - name: Flutter pub get
         if: steps.cache-ios-app.outputs.cache-hit != 'true'
@@ -870,7 +874,7 @@ jobs:
           data = json.load(sys.stdin)
           for runtime, devices in data['devices'].items():
             for d in devices:
-              if 'iPhone' in d['name'] and d['isAvailable']:
+              if 'iPhone' in d['name'] and 'Duo' not in d['name'] and d['isAvailable']:
                 print(d['udid'])
                 sys.exit(0)
           sys.exit(1)
@@ -903,7 +907,7 @@ jobs:
           data = json.load(sys.stdin)
           for runtime, devices in data['devices'].items():
             for d in devices:
-              if 'iPhone' in d['name'] and d['isAvailable']:
+              if 'iPhone' in d['name'] and 'Duo' not in d['name'] and d['isAvailable']:
                 print(d['udid'])
                 sys.exit(0)
           sys.exit(1)
@@ -1081,7 +1085,7 @@ jobs:
           data = json.load(sys.stdin)
           for runtime, devices in data['devices'].items():
             for d in devices:
-              if 'iPhone' in d['name'] and d['isAvailable']:
+              if 'iPhone' in d['name'] and 'Duo' not in d['name'] and d['isAvailable']:
                 print(d['udid'])
                 sys.exit(0)
           sys.exit(1)
@@ -1143,7 +1147,8 @@ jobs:
   ios-deploy:
     name: iOS – Build & Deploy
     needs: [ios-smoke-test]
-    runs-on: macos-latest
+    # macos-latest is macOS 26, which has no Xcode 27.
+    runs-on: xcode-27
     environment: prod
     if: github.event_name != 'workflow_dispatch' || inputs.ios_testflight || inputs.ios_appstore
 
@@ -1152,10 +1157,13 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Select Xcode (Icon Composer requires 26+)
+      # iPhone Duo only gives the whole inner display to apps built with the
+      # iOS 27.1 SDK; older SDKs run in a phone-sized window (#939). Pinned so
+      # that a runner image update can't change the release SDK.
+      - name: Select Xcode (iPhone Duo requires 27.1+)
         uses: maxim-lobanov/setup-xcode@v1.7.0
         with:
-          xcode-version: 'latest-stable'
+          xcode-version: '27.1'
 
       # Cache the Flutter SDK ourselves: flutter-action v2.12.0's built-in cache
       # keys on hashFiles('**/pubspec.lock'), which is re-evaluated after the
