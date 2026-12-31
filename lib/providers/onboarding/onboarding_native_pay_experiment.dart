@@ -1,5 +1,3 @@
-import 'dart:math';
-
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:medito/constants/strings/shared_preference_constants.dart';
@@ -31,6 +29,16 @@ import 'package:medito/constants/strings/shared_preference_constants.dart';
 /// with `paywall_source=onboarding` and metadata `onboarding_native_pay`,
 /// collected only (first invoice amount_paid > 0). Read 2nd-charge survival
 /// by arm before rolling out.
+///
+/// CONCLUDED 2026-12-31: native won (17 Nov – 30 Dec, ~27.5k intro viewers per
+/// arm): 465 vs 265 collected donors (+74%, p < 1e-6), ~60% more cash per
+/// viewer, and the lift held on both platforms. Early 2nd-charge survival was
+/// no worse (49/56 vs 29/38), but the sample is small, so re-read it in late
+/// January 2027. Every onboarding now opens the native page. Installs already
+/// stored as [variantWebview] keep that value so their later gifts stay
+/// attributed to the arm they were randomised into; new installs are stored as
+/// [variantNative]. When comparing arms, only use subscriptions created before
+/// the release that contains this change.
 class OnboardingNativePayExperiment {
   OnboardingNativePayExperiment._();
 
@@ -44,18 +52,17 @@ class OnboardingNativePayExperiment {
   /// GA4 user property; Firebase caps names at 24 characters.
   static const userProperty = 'onb_native_pay';
 
-  /// Returns this install's arm, assigning 50/50 on first call.
-  static String resolveVariant(SharedPreferences prefs, {Random? random}) {
-    final stored = assignedVariant(prefs);
-    if (stored != null) return stored;
-    final variant = (random ?? Random()).nextBool()
-        ? variantNative
-        : variantWebview;
-    prefs.setString(
-      SharedPreferenceConstants.onboardingNativePayVariant,
-      variant,
-    );
-    return variant;
+  /// The page to open. Since the rollout this is always [variantNative]; a
+  /// missing or invalid stored value is set to it, a stored [variantWebview]
+  /// is left alone for payment attribution.
+  static String resolveVariant(SharedPreferences prefs) {
+    if (assignedVariant(prefs) == null) {
+      prefs.setString(
+        SharedPreferenceConstants.onboardingNativePayVariant,
+        variantNative,
+      );
+    }
+    return variantNative;
   }
 
   /// The stored arm, or null if this install was never assigned. Never assigns.

@@ -1,4 +1,4 @@
-// Arm B of onboarding_native_pay: the intro CTA pushes a native page whose
+// Onboarding's native donation page: the intro CTA pushes a native page whose
 // close button, like the webview's, only appears after 5 seconds; closing it
 // returns to the intro, which then advances onboarding exactly once.
 import 'dart:async';
@@ -217,12 +217,10 @@ void main() {
     expect(nexts, 1);
   });
 
-  testWidgets('native arm: CTA → native page → close → advances once', (
+  testWidgets('new install: CTA → native page → close → advances once', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({
-      SharedPreferenceConstants.onboardingNativePayVariant: 'B',
-    });
+    SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     var advances = 0;
     await tester.pumpWidget(
@@ -249,13 +247,18 @@ void main() {
 
     expect(find.byType(NativeDonationPage), findsNothing);
     expect(advances, 1);
+
+    // Tapping the CTA again must not advance onboarding a second time.
+    await tester.tap(find.byType(ElevatedButton));
+    await tester.pumpAndSettle();
+    expect(advances, 1);
   });
 
-  testWidgets('native arm: system back closes the page and advances once', (
+  testWidgets('former webview arm: native page, back advances once', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({
-      SharedPreferenceConstants.onboardingNativePayVariant: 'B',
+      SharedPreferenceConstants.onboardingNativePayVariant: 'A',
     });
     final prefs = await SharedPreferences.getInstance();
     var advances = 0;
@@ -268,6 +271,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byType(ElevatedButton));
     await tester.pumpAndSettle();
+    expect(find.byType(NativeDonationPage), findsOneWidget);
 
     // Back is never delayed, same as the webview route.
     await tester.binding.handlePopRoute();
