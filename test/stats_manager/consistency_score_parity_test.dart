@@ -33,49 +33,70 @@ void main() {
   final referenceDate = DateTime.parse(fixture['referenceDate'] as String);
   final cases = fixture['cases'] as List<dynamic>;
 
+  int percentFor(Map<String, dynamic> testCase, DateTime today) {
+    statsManager.setCurrentDateForTesting(today);
+
+    int timestampFor(int offset) => DateTime(
+      today.year,
+      today.month,
+      today.day + offset,
+      today.hour,
+    ).millisecondsSinceEpoch;
+
+    final audioOffsets = (testCase['audioOffsetDays'] as List<dynamic>)
+        .cast<int>();
+    final freezeOffsets = (testCase['freezeOffsetDays'] as List<dynamic>)
+        .cast<int>();
+
+    final stats = LocalAllStats.empty().copyWith(
+      audioCompleted: audioOffsets
+          .map(
+            (offset) => LocalAudioCompleted(
+              id: 'audio-$offset',
+              timestamp: timestampFor(offset),
+            ),
+          )
+          .toList(),
+      freezeUsageDates: freezeOffsets.map(timestampFor).toList(),
+    );
+
+    final score = statsManager.calculateConsistencyScore(stats);
+    return (score * 100).round().clamp(0, 100);
+  }
+
   group('Consistency score parity fixture', () {
     for (final rawCase in cases) {
       final testCase = rawCase as Map<String, dynamic>;
       final name = testCase['name'] as String;
-      final audioOffsets = (testCase['audioOffsetDays'] as List<dynamic>)
-          .cast<int>();
-      final freezeOffsets = (testCase['freezeOffsetDays'] as List<dynamic>)
-          .cast<int>();
       final expectedPercent = testCase['expectedPercent'] as int;
 
       test(name, () {
-        statsManager.setCurrentDateForTesting(referenceDate);
-
-        final audioCompleted = audioOffsets
-            .map(
-              (offset) => LocalAudioCompleted(
-                id: 'audio-$offset',
-                timestamp: referenceDate
-                    .add(Duration(days: offset))
-                    .millisecondsSinceEpoch,
-              ),
-            )
-            .toList();
-
-        final stats = LocalAllStats.empty().copyWith(
-          audioCompleted: audioCompleted,
-          freezeUsageDates: freezeOffsets
-              .map(
-                (offset) => referenceDate
-                    .add(Duration(days: offset))
-                    .millisecondsSinceEpoch,
-              )
-              .toList(),
-        );
-
-        final score = statsManager.calculateConsistencyScore(stats);
-        final percent = (score * 100).round().clamp(0, 100);
-
         expect(
-          percent,
+          percentFor(testCase, referenceDate),
           expectedPercent,
           reason: 'fixture case "$name" expected $expectedPercent%',
         );
+      });
+    }
+  });
+
+  // The score depends on which calendar days had a session, not on the time of
+  // year, so the fixture has to hold on any date. On a host timezone with DST
+  // some of these histories contain a 23h or a 25h day.
+  group('Consistency score parity fixture through the year', () {
+    for (var month = 1; month <= 12; month++) {
+      final today = DateTime(2026, month, 15, 12);
+
+      test('today is ${today.toIso8601String().substring(0, 10)}', () {
+        for (final rawCase in cases) {
+          final testCase = rawCase as Map<String, dynamic>;
+
+          expect(
+            percentFor(testCase, today),
+            testCase['expectedPercent'],
+            reason: 'fixture case "${testCase['name']}"',
+          );
+        }
       });
     }
   });
