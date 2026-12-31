@@ -3,7 +3,6 @@ import 'package:medito/constants/strings/analytics_event_constants.dart';
 import 'package:medito/models/home/announcement/announcement_model.dart';
 import 'package:medito/providers/donation/announcement_donation_experiment.dart';
 import 'package:medito/providers/shared_preference/shared_preference_provider.dart';
-import 'package:medito/views/donation/supporter_donation_screen.dart';
 import 'package:medito/views/home/home_styles.dart';
 import 'package:medito/l10n/app_localizations.dart';
 import 'package:medito/routes/routes.dart';
@@ -232,8 +231,8 @@ class _AnnouncementWidgetState extends ConsumerState<AnnouncementWidget>
     var type = widget.announcement.ctaType;
     final isDonation = _isDonationCta();
 
-    // Assign the donation-CTA arm NOW (first tap, persisted) so the tap
-    // event, the Stripe metadata, and the navigation decision all agree.
+    // Resolve the metadata before logging, so the tap event and the Stripe
+    // metadata carry the same arm and tap ID.
     final prefs = ref.read(sharedPreferencesProvider);
     final checkoutMetadata = isDonation
         ? AnnouncementDonationExperiment.checkoutMetadata(prefs)
@@ -248,17 +247,6 @@ class _AnnouncementWidgetState extends ConsumerState<AnnouncementWidget>
         AnnouncementDonationExperiment.tapIdMetadataKey: ?tapId,
       },
     );
-
-    if (checkoutMetadata[AnnouncementDonationExperiment.paymentMetadataKey] ==
-        AnnouncementDonationExperiment.variantNative) {
-      await Navigator.of(context).push<bool>(
-        MaterialPageRoute(
-          builder: (_) =>
-              SupporterDonationScreen(campaignMetadata: checkoutMetadata),
-        ),
-      );
-      return;
-    }
 
     await handleNavigation(
       type,

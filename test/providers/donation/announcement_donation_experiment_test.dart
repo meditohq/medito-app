@@ -7,6 +7,18 @@ void main() {
   const variantKey = SharedPreferenceConstants.announcementDonationVariant;
   const consentKey = SharedPreferenceConstants.analyticsFirebaseEnabled;
 
+  test('everyone gets the webview; a stored native tag is kept', () async {
+    SharedPreferences.setMockInitialValues({});
+    var prefs = await SharedPreferences.getInstance();
+    expect(AnnouncementDonationExperiment.resolveVariant(prefs), 'A');
+    expect(AnnouncementDonationExperiment.peek(prefs), 'A');
+
+    SharedPreferences.setMockInitialValues({variantKey: 'B'});
+    prefs = await SharedPreferences.getInstance();
+    expect(AnnouncementDonationExperiment.resolveVariant(prefs), 'A');
+    expect(AnnouncementDonationExperiment.peek(prefs), 'B');
+  });
+
   test('each eligible tap has a new ID and keeps the assigned arm', () async {
     SharedPreferences.setMockInitialValues({variantKey: 'B', consentKey: true});
     final prefs = await SharedPreferences.getInstance();

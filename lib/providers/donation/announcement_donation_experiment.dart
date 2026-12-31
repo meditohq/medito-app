@@ -1,5 +1,3 @@
-import 'dart:math';
-
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
@@ -28,6 +26,14 @@ import 'package:medito/constants/strings/shared_preference_constants.dart';
 ///
 /// Sticky per-install so the same person gets the same experience across
 /// every announcement the admin publishes while the test runs.
+///
+/// CONCLUDED 2026-12-31 (product decision, early read): kept the webview. It
+/// had 55 collected donors from 552 tappers vs 49 from 594 for native, and
+/// slightly more cash per tapper. The difference is not significant (p = 0.43);
+/// native simply showed no gain here. Every announcement now opens the
+/// webview. Installs already stored as [variantNative] keep that value so their
+/// gifts stay attributed to the arm they were randomised into; new installs are
+/// stored as [variantWebview].
 class AnnouncementDonationExperiment {
   AnnouncementDonationExperiment._();
 
@@ -36,21 +42,17 @@ class AnnouncementDonationExperiment {
   static const String variantWebview = 'A';
   static const String variantNative = 'B';
 
-  /// Returns the variant for this install, assigning 50/50 on first call
-  /// and persisting it. `rng` is overridable in tests.
-  static String resolveVariant(SharedPreferences prefs, {Random? rng}) {
-    final stored = prefs.getString(
-      SharedPreferenceConstants.announcementDonationVariant,
-    );
-    if (stored == variantWebview || stored == variantNative) return stored!;
-    final assigned = (rng ?? Random()).nextBool()
-        ? variantNative
-        : variantWebview;
-    prefs.setString(
-      SharedPreferenceConstants.announcementDonationVariant,
-      assigned,
-    );
-    return assigned;
+  /// The page to open. Since the test concluded this is always
+  /// [variantWebview]; a missing or invalid stored value is set to it, a stored
+  /// [variantNative] is left alone for payment attribution.
+  static String resolveVariant(SharedPreferences prefs) {
+    if (peek(prefs) == null) {
+      prefs.setString(
+        SharedPreferenceConstants.announcementDonationVariant,
+        variantWebview,
+      );
+    }
+    return variantWebview;
   }
 
   /// Read-only accessor — does not assign. Returns null if no arm is stored
@@ -70,15 +72,15 @@ class AnnouncementDonationExperiment {
   /// A per-tap correlation ID shared by GA and Stripe when analytics is enabled.
   static const tapIdMetadataKey = 'announcement_tap_id';
 
-  /// Assign the arm once per install and attribute this specific checkout to
+  /// Tag the checkout with the stored arm and attribute this specific one to
   /// its tap, even if the user's account changes before payment.
   static Map<String, String> checkoutMetadata(SharedPreferences prefs) {
-    final arm = resolveVariant(prefs);
+    resolveVariant(prefs);
     final analyticsEnabled =
         prefs.getBool(SharedPreferenceConstants.analyticsFirebaseEnabled) ??
         true;
     return {
-      paymentMetadataKey: arm,
+      ...paymentMetadata(prefs),
       if (analyticsEnabled) tapIdMetadataKey: const Uuid().v4(),
     };
   }

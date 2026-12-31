@@ -1,5 +1,3 @@
-import 'dart:math';
-
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:medito/constants/strings/shared_preference_constants.dart';
@@ -63,6 +61,15 @@ class EndScreenMilestone {
 /// Independent of the donate-api's server experiment slot and of
 /// `end_screen_inline_pay` (rolled out to everyone); stamped on Stripe
 /// metadata under its own keys.
+///
+/// CONCLUDED 2026-12-31 (product decision, early read): the milestone card won
+/// on the test's own metric, 28 vs 14 donors over ~14.3k milestone showings
+/// per arm (p = 0.03), with no drop in reminder opt-ins. The evidence is thin:
+/// total end-screen donors were tied at 222 each and arm B collected less cash
+/// (7 vs 18 yearly gifts), so watch end-screen revenue after release. Everyone
+/// now gets [variantRefresh]. Installs already stored as [variantControl] keep
+/// that value so their gifts stay attributed to the arm they were randomised
+/// into; new installs are stored as [variantRefresh].
 class EndScreenMilestoneExperiment {
   EndScreenMilestoneExperiment._();
 
@@ -90,18 +97,17 @@ class EndScreenMilestoneExperiment {
   /// over it) is attributable in Stripe without the GA join.
   static EndScreenMilestone? activeMilestone;
 
-  /// Returns this install's arm, assigning 50/50 on first call.
-  static String resolveVariant(SharedPreferences prefs, {Random? random}) {
-    final stored = assignedVariant(prefs);
-    if (stored != null) return stored;
-    final variant = (random ?? Random()).nextBool()
-        ? variantRefresh
-        : variantControl;
-    prefs.setString(
-      SharedPreferenceConstants.endScreenMilestoneRefreshVariant,
-      variant,
-    );
-    return variant;
+  /// The card to show. Since the rollout this is always [variantRefresh]; a
+  /// missing or invalid stored value is set to it, a stored [variantControl]
+  /// is left alone for payment attribution.
+  static String resolveVariant(SharedPreferences prefs) {
+    if (assignedVariant(prefs) == null) {
+      prefs.setString(
+        SharedPreferenceConstants.endScreenMilestoneRefreshVariant,
+        variantRefresh,
+      );
+    }
+    return variantRefresh;
   }
 
   /// The stored arm, or null if this install was never assigned. Never assigns.

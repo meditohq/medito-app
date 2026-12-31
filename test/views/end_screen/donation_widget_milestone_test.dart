@@ -115,7 +115,7 @@ void main() {
     expect(find.text('30 days in a row.'), findsOneWidget);
   });
 
-  testWidgets('arm A keeps the normal card but still records the milestone', (
+  testWidgets('former arm A now gets the personal milestone card', (
     tester,
   ) async {
     await pump(
@@ -124,9 +124,8 @@ void main() {
       prior: stats(sessions: 24),
       current: stats(sessions: 25),
     );
-    expect(find.text('Support Medito'), findsOneWidget);
-    expect(find.text('Server copy'), findsOneWidget);
-    expect(find.textContaining('25 meditations'), findsNothing);
+    expect(find.text("That's 25 meditations with Medito."), findsOneWidget);
+    expect(find.text('Server copy'), findsNothing);
     expect(
       EndScreenMilestoneExperiment.activeMilestone,
       const EndScreenMilestone('sessions', 25),

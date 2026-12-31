@@ -111,12 +111,12 @@ void main() {
     expect(top(tester, SoftAskCard), lessThan(top(tester, DonationWidget)));
   });
 
-  testWidgets('arm A keeps the usual order on a milestone session', (
+  testWidgets('former arm A now puts the milestone card first', (
     tester,
   ) async {
     await pump(tester, arm: 'A', from: 24, to: 25);
-    expect(find.text('Server copy'), findsOneWidget);
-    expect(top(tester, SoftAskCard), lessThan(top(tester, DonationWidget)));
+    expect(find.text("That's 25 meditations with Medito."), findsOneWidget);
+    expect(top(tester, DonationWidget), lessThan(top(tester, SoftAskCard)));
   });
 
   // The soft-asks log "shown" on first build, so they must not be built
@@ -152,12 +152,6 @@ void main() {
             .millisecondsSinceEpoch,
       },
     );
-    expect(find.byType(SoftAskCard), findsOneWidget);
-    await tester.pump(const Duration(seconds: 6));
-  });
-
-  testWidgets('arm A builds the soft-ask straight away', (tester) async {
-    await pump(tester, arm: 'A', from: 24, to: 24, settle: false);
     expect(find.byType(SoftAskCard), findsOneWidget);
     await tester.pump(const Duration(seconds: 6));
   });

@@ -1,5 +1,3 @@
-import 'dart:math';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:medito/constants/strings/shared_preference_constants.dart';
 import 'package:medito/models/local_all_stats.dart';
@@ -36,25 +34,21 @@ void main() {
   });
 
   group('assignment', () {
-    test('is sticky once made', () async {
+    test('new installs get the milestone card and are stored as B', () async {
       final prefs = await SharedPreferences.getInstance();
       expect(Exp.assignedVariant(prefs), isNull);
       expect(Exp.paymentMetadata(prefs), isEmpty);
-      final first = Exp.resolveVariant(prefs);
-      for (var seed = 0; seed < 20; seed++) {
-        expect(Exp.resolveVariant(prefs, random: Random(seed)), first);
-      }
-      expect(Exp.paymentMetadata(prefs), {Exp.paymentMetadataKey: first});
+      expect(Exp.resolveVariant(prefs), Exp.variantRefresh);
+      expect(Exp.paymentMetadata(prefs), {Exp.paymentMetadataKey: 'B'});
     });
 
-    test('splits installs across both arms', () async {
-      final seen = <String>{};
-      for (var seed = 0; seed < 40; seed++) {
-        SharedPreferences.setMockInitialValues({});
-        final prefs = await SharedPreferences.getInstance();
-        seen.add(Exp.resolveVariant(prefs, random: Random(seed)));
-      }
-      expect(seen, {'A', 'B'});
+    test('former control installs get the card but keep their tag', () async {
+      SharedPreferences.setMockInitialValues({
+        SharedPreferenceConstants.endScreenMilestoneRefreshVariant: 'A',
+      });
+      final prefs = await SharedPreferences.getInstance();
+      expect(Exp.resolveVariant(prefs), Exp.variantRefresh);
+      expect(Exp.paymentMetadata(prefs), {Exp.paymentMetadataKey: 'A'});
     });
 
     test('ignores a corrupt stored value', () async {
