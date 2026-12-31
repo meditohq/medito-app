@@ -59,48 +59,53 @@ class CustomiseHomeLayoutScreenState
         bottomNavigationBar: SingleBackButtonActionBar(
           onBackPressed: _logOrderAndPop,
         ),
-        body: AdaptivePageBody(
-          maxWidth: 760,
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 8,
-                ),
-                child: Text(
-                  AppLocalizations.of(context)!.customiseHomeLayoutHint,
-                  style: context.text.muted.body,
-                  textAlign: TextAlign.center,
-                ),
-              ),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: ReorderableListView.builder(
-                    itemCount: order.length,
-                    itemBuilder: (context, index) {
-                      var widgetType = order[index];
-
-                      return ListTile(
-                        key: ValueKey(widgetType.name),
-                        leading: MeditoIcon(
-                          assetName: MeditoIcons.dragHandle,
-                          color: Theme.of(context).colorScheme.onSurface,
-                        ),
-                        title: Text(_getTitleForType(widgetType)),
-                      );
-                    },
-                    onReorderItem: (oldIndex, newIndex) {
-                      var newOrder = List.of(order);
-                      var item = newOrder.removeAt(oldIndex);
-                      newOrder.insert(newIndex, item);
-                      notifier.updateOrder(newOrder, movedWidget: item);
-                    },
+        // iPhone Duo's status bar is a strip down the right edge.
+        body: SafeArea(
+          top: false,
+          bottom: false,
+          child: AdaptivePageBody(
+            maxWidth: 760,
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
+                  child: Text(
+                    AppLocalizations.of(context)!.customiseHomeLayoutHint,
+                    style: context.text.muted.body,
+                    textAlign: TextAlign.center,
                   ),
                 ),
-              ),
-            ],
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: ReorderableListView.builder(
+                      itemCount: order.length,
+                      itemBuilder: (context, index) {
+                        var widgetType = order[index];
+
+                        return ListTile(
+                          key: ValueKey(widgetType.name),
+                          leading: MeditoIcon(
+                            assetName: MeditoIcons.dragHandle,
+                            color: Theme.of(context).colorScheme.onSurface,
+                          ),
+                          title: Text(_getTitleForType(widgetType)),
+                        );
+                      },
+                      onReorderItem: (oldIndex, newIndex) {
+                        var newOrder = List.of(order);
+                        var item = newOrder.removeAt(oldIndex);
+                        newOrder.insert(newIndex, item);
+                        notifier.updateOrder(newOrder, movedWidget: item);
+                      },
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

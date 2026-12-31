@@ -21,10 +21,10 @@ platform :ios do
     # Honour the Xcode that the environment has already selected rather than
     # forcing the runner's *default* `/Applications/Xcode.app` symlink.
     #
-    # CI selects the required Xcode (26+, for Apple's now-mandatory iOS 26 SDK)
+    # CI selects the required Xcode (27.1, whose SDK fills iPhone Duo's screen)
     # in the workflow's "Select Xcode" step via `xcode-select -s`. Hard-coding
     # `/Applications/Xcode.app` here overrode that and reset the toolchain to
-    # the runner's older default Xcode, so the archive built against the
+    # the runner's older default Xcode, so the archive once built against the
     # iOS 18.5 SDK and App Store Connect rejected the upload:
     #   "Validation failed (409) ... must be built with the iOS 26 SDK or
     #    later, included in Xcode 26 or later."

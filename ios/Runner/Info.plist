@@ -259,8 +259,6 @@
 	</array>
 	<key>CFBundleDisplayName</key>
 	<string>Medito</string>
-	<key>UIRequiresFullScreen</key>
-	<string>YES</string>
 	<key>FlutterDeepLinkingEnabled</key>
 	<false/>
 	<key>CFBundleURLTypes</key>

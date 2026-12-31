@@ -8,6 +8,7 @@ import 'package:medito/models/me/me_model.dart';
 import 'package:medito/views/explore/widgets/explore_view.dart';
 import 'package:medito/views/search/search_view.dart';
 import 'package:medito/views/pack/pack_view.dart';
+import 'package:medito/views/pack/widgets/pack_item_widget.dart';
 import 'package:medito/views/track/track_view.dart';
 import 'package:medito/views/end_screen/end_screen_view.dart';
 import 'package:medito/providers/meditation/track_provider.dart';
@@ -980,6 +981,16 @@ void main() {
               expect(row.dx, lessThan(100), reason: 'pack at $size');
               expect(row.dy, greaterThan(title.dy), reason: 'pack at $size');
             }
+            // iPhone Duo's status bar is an 84pt strip down the right edge.
+            tester.view.padding = const FakeViewPadding(right: 84);
+            await tester.pump();
+            expect(
+              tester.getRect(find.byType(PackItemWidget).first).right,
+              lessThanOrEqualTo(size.width - 84),
+              reason: 'pack at $size',
+            );
+            tester.view.resetPadding();
+            await tester.pump();
           }
           if (name == 'track' && size.width >= 840) {
             // Two panes: the cover fills the left one, the details sit

@@ -142,26 +142,31 @@ class _PackViewState extends ConsumerState<PackView>
           final offset = _scrollController.hasClients
               ? _scrollController.offset
               : 0.0;
-          return Stack(
-            key: _bodyKey,
-            children: [
-              _buildScaffoldWithData(
-                data,
-                ref,
-                floatingPlay: playable && slotTop != null,
-              ),
-              // One button, drawn above the app bar: it rides with the
-              // content, then sticks straddling the collapsed bar's edge
-              // (Spotify-style). No swap between copies, so no jump.
-              // Screen readers use the hidden inline copy instead, which
-              // reads in place rather than after the whole list.
-              if (playable && slotTop != null)
-                Positioned(
-                  top: math.max(slotTop - offset, _dockedPlayTop),
-                  right: PackPathButton.rightInset,
-                  child: ExcludeSemantics(child: PackPlayButton(pack: data)),
+          // iPhone Duo's status bar is a strip down the right edge.
+          return SafeArea(
+            top: false,
+            bottom: false,
+            child: Stack(
+              key: _bodyKey,
+              children: [
+                _buildScaffoldWithData(
+                  data,
+                  ref,
+                  floatingPlay: playable && slotTop != null,
                 ),
-            ],
+                // One button, drawn above the app bar: it rides with the
+                // content, then sticks straddling the collapsed bar's edge
+                // (Spotify-style). No swap between copies, so no jump.
+                // Screen readers use the hidden inline copy instead, which
+                // reads in place rather than after the whole list.
+                if (playable && slotTop != null)
+                  Positioned(
+                    top: math.max(slotTop - offset, _dockedPlayTop),
+                    right: PackPathButton.rightInset,
+                    child: ExcludeSemantics(child: PackPlayButton(pack: data)),
+                  ),
+              ],
+            ),
           );
         },
         error: (err, stack) {
@@ -193,11 +198,10 @@ class _PackViewState extends ConsumerState<PackView>
             ),
           ),
           Expanded(
-            // Rows stop at the status bar and the floating action bar instead
-            // of scrolling under them.
+            // Rows stop at the status bar (a strip on the right on iPhone Duo)
+            // and the floating action bar instead of scrolling under them.
             child: SafeArea(
               left: false,
-              right: false,
               child: AdaptiveContent(
                 child: RefreshIndicator(
                   onRefresh: _refresh,
