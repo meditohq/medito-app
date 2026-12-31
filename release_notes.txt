@@ -1,6 +1,9 @@
 Unreleased
 -
 
+2612.31.0
+- Bug fixes and improvements
+
 2612.29.0
 - [ios] Improved Lock Screen streak widget contrast.
 - Completed sessions sync more reliably after you reconnect, including sessions finished on Apple Watch.
