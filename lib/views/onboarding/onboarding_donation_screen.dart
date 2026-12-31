@@ -34,8 +34,8 @@ class _DonationScreenState extends ConsumerState<OnboardingDonationScreen> {
   bool _advanced = false;
   bool _impressionLogged = false;
 
-  /// `onboarding_native_pay` arm: which page the intro's CTA opens. Smoke tests
-  /// stay on the webview and are never enrolled.
+  /// Which page the intro's CTA opens: the native page for everyone since the
+  /// `onboarding_native_pay` rollout. Smoke tests stay on the webview.
   late final String _variant;
 
   bool get _isNative => _variant == OnboardingNativePayExperiment.variantNative;
@@ -53,7 +53,6 @@ class _DonationScreenState extends ConsumerState<OnboardingDonationScreen> {
       _variant = OnboardingNativePayExperiment.variantWebview;
       return;
     }
-    // Assigned when the ask is shown, so every intro viewer is in an arm.
     _variant = OnboardingNativePayExperiment.resolveVariant(
       ref.read(sharedPreferencesProvider),
     );
