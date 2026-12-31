@@ -18,7 +18,7 @@ Fires **once** when playback of a track actually begins.
 | `audioFileGuide` | string | `PlaybackRequest.guideName` (falls back to `'unknown'`) |
 | `audioFileDuration` | int (ms) | `PlaybackRequest.duration` (the file's total length in ms) |
 | `network_type` | string | `connectivity_plus` at start: `wifi` / `mobile` / `ethernet` / `none` / `other` / `unknown` (lookup failed or >500 ms). A VPN reports alongside its transport; the physical link wins. Added on develop after 2610.13.1 (unreleased). |
-| `start_source` | string | Where the session was started (`SessionOrigin`, `lib/utils/session_origin.dart`): `home_up_next` (Home hero), `home_shortcut`, `home_carousel`, `pack_button` (pack Start/Continue, also puts the pack on Home), `pack_track_row` (one track tapped in a pack list), `search`, `tag`, `favorites`, `downloads`, `history`, `deeplink`, `notification`, `timer`, or `other` (no entry point noted this track). Added 2026-11-23 (unreleased). |
+| `start_source` | string | Where the session was started (`SessionOrigin`, `lib/utils/session_origin.dart`): `home_up_next` (Home hero), `home_shortcut`, `home_carousel`, `pack_button` (pack Start/Continue, also puts the pack on Home), `pack_track_row` (one track tapped in a pack list), `search`, `tag`, `favorites`, `downloads`, `history`, `deeplink`, `notification`, `timer`, `personal_audio`, or `other` (no entry point noted this track). Added 2026-11-23 (unreleased). |
 | `pack_id` | string | The pack the track was reached through. Only on `home_up_next`, `pack_button` and `pack_track_row`; absent otherwise. Added 2026-11-23 (unreleased). |
 
 The first three params match `audio_session_completed` so the two join cleanly.

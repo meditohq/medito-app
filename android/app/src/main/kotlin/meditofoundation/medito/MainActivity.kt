@@ -52,6 +52,13 @@ class MainActivity : FlutterFragmentActivity(), MeditoAndroidAudioServiceManager
         healthConnectBridge.onPermissionResult(granted)
     }
 
+    private val personalAudioBridge by lazy { PersonalAudioBridge(this, activityScope) }
+    private val personalAudioPickerLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        personalAudioBridge.onDocumentPicked(uri)
+    }
+
     // audio_service drives iOS only; Android plays through AudioPlayerService. If
     // the plugin attaches to this activity it starts a second FlutterEngine that
     // runs main() again (duplicate auth/clientId, analytics init) and binds to a
@@ -82,6 +89,9 @@ class MainActivity : FlutterFragmentActivity(), MeditoAndroidAudioServiceManager
 
         healthConnectBridge.attachLauncher(healthConnectPermissionLauncher)
         MeditoHealthConnectManager.setUp(flutterEngine.dartExecutor.binaryMessenger, healthConnectBridge)
+
+        personalAudioBridge.attachLauncher(personalAudioPickerLauncher)
+        personalAudioBridge.register(flutterEngine.dartExecutor.binaryMessenger)
 
         // Wear OS companion: same `medito.app/watch` channel as the iPhone.
         WatchSyncBridge.register(flutterEngine.dartExecutor.binaryMessenger, this)
@@ -142,6 +152,7 @@ class MainActivity : FlutterFragmentActivity(), MeditoAndroidAudioServiceManager
     }
 
     override fun onDestroy() {
+        personalAudioBridge.onHostDestroyed()
         super.onDestroy()
         activityJob.cancel()
     }

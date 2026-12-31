@@ -1,5 +1,6 @@
 import Flutter
 import UIKit
+import UniformTypeIdentifiers
 import Firebase
 import app_links
 import Intents
@@ -84,6 +85,7 @@ class AppDelegate: FlutterAppDelegate {
     /// because `self.window` is nil on the AppDelegate when using a UIScene lifecycle.
     func registerMethodChannels(with controller: FlutterViewController) {
         WatchSessionManager.shared.register(with: controller.binaryMessenger)
+        PersonalAudioBridge.shared.register(with: controller)
 
         // Siri channel
         let siriChannel = FlutterMethodChannel(
@@ -358,4 +360,170 @@ final class WatchPresence: NSObject, WatchPresenceApi, WCSessionDelegate {
     }
     func sessionDidBecomeInactive(_ session: WCSession) {}
     func sessionDidDeactivate(_ session: WCSession) { session.activate() }
+}
+
+/// Native bridge for importing a user's personal audio file via
+/// `UIDocumentPickerViewController` into a backup-excluded Application Support
+/// subfolder (`personal_audio`).
+final class PersonalAudioBridge: NSObject, UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate {
+    static let shared = PersonalAudioBridge()
+    private static let channelName = "medito.app/personal_audio"
+    private static let dirName = "personal_audio"
+
+    private weak var presenter: UIViewController?
+    private var pendingTargetBasePath: String?
+    private var pendingAllowedExtensions: Set<String> = []
+    private var pendingMaxBytes: Int64 = 250 * 1024 * 1024
+    private var pendingResult: FlutterResult?
+
+    func register(with controller: FlutterViewController) {
+        self.presenter = controller
+        let channel = FlutterMethodChannel(
+            name: Self.channelName,
+            binaryMessenger: controller.binaryMessenger
+        )
+        channel.setMethodCallHandler { [weak self] call, result in
+            self?.handle(call, result: result)
+        }
+    }
+
+    private func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+        switch call.method {
+        case "getStorageDirectory":
+            do {
+                let dir = try ensureStorageDirectory()
+                result(dir.path)
+            } catch {
+                result(FlutterError(code: "storage_unavailable", message: "Storage unavailable", details: nil))
+            }
+        case "pickAndStageAudio":
+            guard let args = call.arguments as? [String: Any],
+                  let targetBasePath = args["targetBasePath"] as? String,
+                  !targetBasePath.isEmpty else {
+                result(FlutterError(code: "storage_unavailable", message: "Document picker unavailable", details: nil))
+                return
+            }
+            let allowed = (args["allowedExtensions"] as? [String] ?? []).map { $0.lowercased() }
+            let maxBytes = (args["maxBytes"] as? NSNumber)?.int64Value ?? (250 * 1024 * 1024)
+
+            DispatchQueue.main.async {
+                guard self.pendingResult == nil else {
+                    result(FlutterError(code: "copy_failed", message: "Another import is already in progress", details: nil))
+                    return
+                }
+                guard let host = self.presenter,
+                      host.viewIfLoaded?.window != nil,
+                      host.presentedViewController == nil else {
+                    result(FlutterError(code: "storage_unavailable", message: "Document picker unavailable", details: nil))
+                    return
+                }
+                self.pendingTargetBasePath = targetBasePath
+                self.pendingAllowedExtensions = Set(allowed)
+                self.pendingMaxBytes = maxBytes
+                self.pendingResult = result
+
+                let types: [UTType] = [.mp3, .mpeg4Audio, .wav, .audio]
+                let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
+                picker.allowsMultipleSelection = false
+                picker.delegate = self
+                picker.presentationController?.delegate = self
+                host.present(picker, animated: true)
+            }
+        default:
+            result(FlutterMethodNotImplemented)
+        }
+    }
+
+    private func ensureStorageDirectory() throws -> URL {
+        let support = try FileManager.default.url(
+            for: .applicationSupportDirectory,
+            in: .userDomainMask,
+            appropriateFor: nil,
+            create: true
+        )
+        var dir = support.appendingPathComponent(Self.dirName, isDirectory: true)
+        if !FileManager.default.fileExists(atPath: dir.path) {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
+        var resourceValues = URLResourceValues()
+        resourceValues.isExcludedFromBackup = true
+        try dir.setResourceValues(resourceValues)
+        return dir
+    }
+
+    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+        finishPending(value: nil)
+    }
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        finishPending(value: nil)
+    }
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        guard let sourceURL = urls.first else {
+            finishPending(value: nil)
+            return
+        }
+        guard let targetBasePath = pendingTargetBasePath else {
+            finishPending(value: FlutterError(code: "copy_failed", message: "Invalid target path", details: nil))
+            return
+        }
+        let allowed = pendingAllowedExtensions
+        let maxBytes = pendingMaxBytes
+
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            defer {
+                try? FileManager.default.removeItem(at: sourceURL)
+            }
+            guard let self = self else { return }
+            let ext = sourceURL.pathExtension.lowercased()
+            guard !ext.isEmpty, allowed.contains(ext) else {
+                self.finishPending(value: FlutterError(code: "unsupported_format", message: "Unsupported audio format", details: nil))
+                return
+            }
+            do {
+                let attrs = try FileManager.default.attributesOfItem(atPath: sourceURL.path)
+                let size = (attrs[.size] as? NSNumber)?.int64Value ?? 0
+                if size > maxBytes {
+                    self.finishPending(value: FlutterError(code: "file_too_large", message: "Audio file exceeds size limit", details: nil))
+                    return
+                }
+                let baseDir = try self.ensureStorageDirectory().standardizedFileURL
+                var stagedURL = URL(fileURLWithPath: "\(targetBasePath).part.\(ext)").standardizedFileURL
+                guard stagedURL.path.hasPrefix(baseDir.path + "/") else {
+                    self.finishPending(value: FlutterError(code: "copy_failed", message: "Invalid staging path", details: nil))
+                    return
+                }
+                if FileManager.default.fileExists(atPath: stagedURL.path) {
+                    try FileManager.default.removeItem(at: stagedURL)
+                }
+                try FileManager.default.copyItem(at: sourceURL, to: stagedURL)
+                try? FileManager.default.setAttributes(
+                    [.modificationDate: Date()],
+                    ofItemAtPath: stagedURL.path
+                )
+                var values = URLResourceValues()
+                values.isExcludedFromBackup = true
+                try? stagedURL.setResourceValues(values)
+
+                self.finishPending(value: [
+                    "stagedPath": stagedURL.path,
+                    "displayName": sourceURL.lastPathComponent,
+                    "extension": ext,
+                ])
+            } catch {
+                self.finishPending(value: FlutterError(code: "copy_failed", message: "Failed to copy selected file", details: nil))
+            }
+        }
+    }
+
+    private func finishPending(value: Any?) {
+        DispatchQueue.main.async {
+            let callback = self.pendingResult
+            self.pendingResult = nil
+            self.pendingTargetBasePath = nil
+            self.pendingAllowedExtensions = []
+            callback?(value)
+        }
+    }
 }

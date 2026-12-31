@@ -1,6 +1,7 @@
 import 'package:medito/constants/strings/analytics_event_constants.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
+import 'package:medito/models/personal_audio/personal_audio_track.dart';
 import 'package:medito/models/timer/timer_session.dart';
 import 'package:medito/views/timer/timer_format.dart';
 import 'package:medito/views/timer/timer_view.dart';
@@ -1076,7 +1077,9 @@ class _SessionItemWidget extends ConsumerWidget {
     final isManual = isManualSession(session);
     final timerLength = timerSessionDuration(session.id);
     final isTimer = timerLength != null;
-    final trackAsync = isManual || isTimer
+    final personalLength = personalAudioSessionDuration(session.id);
+    final isPersonalAudio = personalLength != null;
+    final trackAsync = isManual || isTimer || isPersonalAudio
         ? null
         : ref.watch(tracksProvider(trackId: session.id));
 
@@ -1121,6 +1124,18 @@ class _SessionItemWidget extends ConsumerWidget {
                     AppLocalizations.of(context)!.timerHistoryTitle(
                       formatTimerLength(
                         timerLength,
+                        AppLocalizations.of(context)!,
+                      ),
+                    ),
+                    style: context.text.subtitle.copyWith(
+                      color: Theme.of(context).colorScheme.onSurface,
+                    ),
+                  )
+                : isPersonalAudio
+                ? Text(
+                    AppLocalizations.of(context)!.personalAudioHistoryTitle(
+                      formatTimerLength(
+                        personalLength,
                         AppLocalizations.of(context)!,
                       ),
                     ),
@@ -1194,12 +1209,16 @@ class _SessionItemWidget extends ConsumerWidget {
                 ? getManualSessionTitle(session.id, l10n)
                 : isTimer
                 ? l10n.timerHistoryTitle(formatTimerLength(timerLength, l10n))
+                : isPersonalAudio
+                ? l10n.personalAudioHistoryTitle(
+                    formatTimerLength(personalLength, l10n),
+                  )
                 : trackAsync?.value?.title ?? l10n.historySessionFallback;
             final action = await showSessionActionsSheet(
               context,
               title: title,
               date: date,
-              canOpen: !isManual,
+              canOpen: !isManual && !isPersonalAudio,
             );
             if (!context.mounted) return;
             if (action == SessionAction.delete) {

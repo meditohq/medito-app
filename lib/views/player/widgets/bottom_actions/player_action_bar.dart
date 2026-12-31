@@ -5,6 +5,7 @@ import 'package:medito/constants/constants.dart';
 import 'package:medito/l10n/app_localizations.dart';
 import 'package:medito/scaffold_messenger_key.dart';
 import 'package:medito/models/models.dart';
+import 'package:medito/models/personal_audio/personal_audio_track.dart';
 import 'package:medito/models/timer/timer_session.dart';
 import 'package:medito/views/player/widgets/bottom_actions/widgets/audio_download_widget.dart';
 import 'package:medito/views/player/widgets/bottom_actions/widgets/audio_speed_widget.dart';
@@ -46,6 +47,19 @@ class PlayerActionBar extends StatelessWidget {
       );
     }
 
+    if (request.isPersonalAudio) {
+      return BottomActionBar(
+        layout: BottomActionBarLayout.edgeAligned,
+        leftItem: BottomActionBarItem(
+          child: const Icon(Icons.close, color: ColorConstants.white),
+          onTap: onClosePressed,
+          semanticLabel: l10n.close,
+        ),
+        rightCenterItem: _backgroundSoundItem(context),
+        rightItem: _speedItem(context),
+      );
+    }
+
     return BottomActionBar(
       layout: BottomActionBarLayout.edgeAligned,
       leftItem: BottomActionBarItem(
@@ -57,21 +71,30 @@ class PlayerActionBar extends StatelessWidget {
         child: AudioDownloadWidget(request: request),
       ),
       rightCenterItem: _backgroundSoundItem(context),
-      rightItem: BottomActionBarItem(
-        child: const AudioSpeedWidget(),
-        onTap: () => showSpeedSheet(
-          context,
-          onSpeedChanged: (speed) {
-            FirebaseAnalyticsService().logEvent(
-              name: AnalyticsEventConstants.playerSpeedChanged,
-              parameters: {'speed': speed, 'track_id': request.trackId},
-            );
-            onSpeedChanged(speed);
-          },
-        ),
-        // No tooltip: AudioSpeedWidget names itself ("Playback speed, 1.0
-        // times"), and the visible "1.0×" was all screen readers got.
+      rightItem: _speedItem(context),
+    );
+  }
+
+  BottomActionBarItem _speedItem(BuildContext context) {
+    return BottomActionBarItem(
+      child: const AudioSpeedWidget(),
+      onTap: () => showSpeedSheet(
+        context,
+        onSpeedChanged: (speed) {
+          FirebaseAnalyticsService().logEvent(
+            name: AnalyticsEventConstants.playerSpeedChanged,
+            parameters: {
+              'speed': speed,
+              'track_id': request.isPersonalAudio
+                  ? kPersonalAudioAnalyticsFileId
+                  : request.trackId,
+            },
+          );
+          onSpeedChanged(speed);
+        },
       ),
+      // No tooltip: AudioSpeedWidget names itself ("Playback speed, 1.0
+      // times"), and the visible "1.0×" was all screen readers got.
     );
   }
 

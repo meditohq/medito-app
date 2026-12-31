@@ -31,6 +31,7 @@ class SessionOrigin {
   static const deeplink = 'deeplink';
   static const notification = 'notification';
   static const timer = 'timer';
+  static const personalAudio = 'personal_audio';
 
   /// No entry point noted this track.
   static const other = 'other';

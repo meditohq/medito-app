@@ -12,6 +12,7 @@ import 'package:medito/constants/constants.dart';
 import 'package:medito/exceptions/app_error.dart';
 import 'package:medito/models/events/donation/donation_page_model.dart';
 import 'package:medito/models/local_all_stats.dart';
+import 'package:medito/models/personal_audio/personal_audio_track.dart';
 import 'package:medito/models/timer/timer_session.dart';
 import 'package:medito/utils/audio_session_tracker.dart';
 import 'package:medito/utils/stats_updater.dart' show handleStats;
@@ -165,7 +166,14 @@ class _PlayerViewState extends ConsumerState<PlayerView> {
       // The native service must be ready before restoring background audio.
       if (mounted && !_isClosing) unawaited(_initializePlayer());
     } catch (e, st) {
-      AppLogger.e('PLAYER', 'Failed to start playback', e, st);
+      if (request.isPersonalAudio) {
+        AppLogger.e(
+          'PLAYER',
+          'Failed to start personal audio playback: ${e.runtimeType}',
+        );
+      } else {
+        AppLogger.e('PLAYER', 'Failed to start playback', e, st);
+      }
       if (mounted) setState(() => _startFailed = true);
     }
   }
@@ -233,7 +241,11 @@ class _PlayerViewState extends ConsumerState<PlayerView> {
   Future<void> _logScreenView() async {
     final currentlyPlayingTrack = ref.read(playerProvider);
     final parameters = currentlyPlayingTrack != null
-        ? {'trackid': currentlyPlayingTrack.trackId}
+        ? {
+            'trackid': currentlyPlayingTrack.isPersonalAudio
+                ? kPersonalAudioAnalyticsFileId
+                : currentlyPlayingTrack.trackId,
+          }
         : null;
 
     await _analytics.logScreenView(
@@ -663,7 +675,7 @@ class PlayerScreenLayout extends StatelessWidget {
                           ),
                         ),
                       ),
-                      if (!isTimer)
+                      if (!isTimer && !currentlyPlayingTrack.isPersonalAudio)
                         Positioned(
                           top: 16,
                           right: 16,
