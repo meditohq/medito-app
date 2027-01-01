@@ -74,9 +74,8 @@ class SharedPreferenceConstants {
   // Zen Mode
   static const String zenModeEnabled = 'zen_mode_enabled';
 
-  // Analytics consent flags
+  // Analytics consent flag
   static const String analyticsFirebaseEnabled = 'analytics_firebase_enabled';
-  static const String analyticsMetaEnabled = 'analytics_meta_enabled';
 
   /// Set to [analyticsOptOutSourceSettings] when the user turns Firebase
   /// analytics off on the Data Collection screen, and removed when they turn

@@ -7,7 +7,6 @@ import 'package:app_tracking_transparency/app_tracking_transparency.dart';
 import 'package:medito/l10n/app_localizations.dart';
 import 'package:medito/services/app_tracking_transparency_service.dart';
 import 'package:medito/services/analytics/firebase_analytics_service.dart';
-import 'package:medito/services/analytics/meta_sdk_service.dart';
 import 'package:medito/widgets/medito_icon.dart';
 import 'package:medito/constants/icons/medito_icons.dart';
 import 'package:medito/utils/utils.dart';
@@ -35,9 +34,6 @@ class TrackingPermissionScreen extends ConsumerWidget {
         // tracking (the majority on iOS). Previously this disabled analytics
         // entirely, blinding us to ~80% of iOS users.
         await FirebaseAnalyticsService().applyAdConsentFromAttStatus(status);
-
-        // Update Facebook SDK with ATT status for iOS 14+ SKAdNetwork support
-        await MetaSdkService.instance.updateTrackingStatus();
 
         // Log analytics event
         await FirebaseAnalyticsService().logEvent(

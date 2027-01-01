@@ -19,7 +19,6 @@ import 'package:medito/repositories/auth/auth_repository.dart';
 import 'package:medito/services/analytics/apple_ads_attribution_service.dart';
 import 'package:medito/services/analytics/crashlytics_service.dart';
 import 'package:medito/services/analytics/firebase_analytics_service.dart';
-import 'package:medito/services/analytics/meta_sdk_service.dart';
 import 'package:medito/services/analytics/play_install_referrer_service.dart';
 import 'package:medito/services/deep_link_service.dart';
 import 'package:medito/services/network/header_service.dart';
@@ -195,22 +194,6 @@ class SplashViewState extends ConsumerState<SplashView>
         'SPLASH',
         'Firebase Analytics initialized with consent mode v2',
       );
-
-      // Initialize Meta SDK and log first open once
-      await MetaSdkService.instance.init().timeout(
-        const Duration(seconds: 3),
-        onTimeout: () {
-          AppLogger.w('SPLASH', 'Meta SDK initialization timed out');
-          throw Exception('Meta SDK initialization timeout');
-        },
-      );
-      await MetaSdkService.instance.logAppFirstOpenOnce().timeout(
-        const Duration(seconds: 3),
-        onTimeout: () {
-          AppLogger.w('SPLASH', 'Meta logAppFirstOpenOnce timed out');
-          // Don't throw here as this is not critical
-        },
-      );
     } catch (e, stackTrace) {
       // Log the error but don't prevent app startup
       AppLogger.e(
@@ -250,7 +233,6 @@ class SplashViewState extends ConsumerState<SplashView>
         final userId = ref.read(userIdProvider);
         if (userId != null && userId.isNotEmpty) {
           await FirebaseAnalyticsService().setUserId(userId);
-          await MetaSdkService.instance.setUserId(userId);
           AppLogger.i('SPLASH', 'User ID set for analytics: $userId');
         }
       } catch (e, stackTrace) {
@@ -416,7 +398,6 @@ class SplashViewState extends ConsumerState<SplashView>
         final userId = ref.read(userIdProvider);
         if (userId != null && userId.isNotEmpty) {
           await FirebaseAnalyticsService().setUserId(userId);
-          await MetaSdkService.instance.setUserId(userId);
           AppLogger.i(
             'SPLASH',
             'User ID set for analytics after anonymous sign in: $userId',
