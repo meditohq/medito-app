@@ -1102,7 +1102,7 @@ class StatsManager {
 
     allActivityDates.sort();
     var firstSessionDate = allActivityDates.first;
-    var daysSinceFirstSession = today.difference(firstSessionDate).inDays + 1;
+    var daysSinceFirstSession = daysBetween(firstSessionDate, today) + 1;
 
     if (daysSinceFirstSession == 1) {
       return allActivityDates.any((date) => date.isAtSameMomentAs(today))
@@ -1120,13 +1120,13 @@ class StatsManager {
     const alpha = 0.1;
     const gracePenalty = 0.5; // value used for a single isolated missed day
 
-    var day29 = firstSessionDate.add(const Duration(days: 28));
+    var day29 = addDays(firstSessionDate, 28);
     var activeDaysAtDay29 = allActivityDates
         .where((d) => !d.isAfter(day29))
         .length;
     var ema = activeDaysAtDay29 / 29.0;
 
-    var day30 = firstSessionDate.add(const Duration(days: 29));
+    var day30 = addDays(firstSessionDate, 29);
     var currentDay = day30;
 
     while (!currentDay.isAfter(today)) {
@@ -1141,8 +1141,8 @@ class StatsManager {
       if (hadActivity) {
         dayValue = 1.0;
       } else {
-        var prevDay = currentDay.subtract(const Duration(days: 1));
-        var nextDay = currentDay.add(const Duration(days: 1));
+        var prevDay = addDays(currentDay, -1);
+        var nextDay = addDays(currentDay, 1);
         var prevActive = allActivityDates.any(
           (d) =>
               d.year == prevDay.year &&
@@ -1162,7 +1162,7 @@ class StatsManager {
       }
 
       ema = alpha * dayValue + (1 - alpha) * ema;
-      currentDay = currentDay.add(const Duration(days: 1));
+      currentDay = addDays(currentDay, 1);
     }
 
     return ema.clamp(0.0, 1.0);

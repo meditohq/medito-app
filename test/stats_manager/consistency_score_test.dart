@@ -95,7 +95,7 @@ void main() {
       'calculateConsistencyScore - first session 10 days ago, 7 sessions returns 0.7',
       () {
         // Arrange
-        var now = DateTime(2024, 3, 15); // Fix date for testing
+        var now = DateTime(2024, 3, 15, 12); // Fix date for testing
         statsManager.setCurrentDateForTesting(now);
 
         // Create 7 sessions in the last 10 days
@@ -417,7 +417,7 @@ void main() {
 
     test('calculateConsistencyScore - handles exactly 30 days of history', () {
       // Arrange
-      var now = DateTime(2024, 3, 15);
+      var now = DateTime(2024, 3, 15, 12);
       statsManager.setCurrentDateForTesting(now);
 
       // Create sessions for exactly 30 days, every day
@@ -546,7 +546,7 @@ void main() {
 
     test('calculateConsistencyScore - exactly 30 days of history', () {
       // Arrange
-      var now = DateTime(2024, 3, 15);
+      var now = DateTime(2024, 3, 15, 12);
       statsManager.setCurrentDateForTesting(now);
 
       // Create sessions for exactly 30 days

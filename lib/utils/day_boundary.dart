@@ -13,3 +13,17 @@ DateTime dayOf(DateTime t, [Duration offset = Duration.zero]) {
   final shifted = t.subtract(offset);
   return DateTime(shifted.year, shifted.month, shifted.day);
 }
+
+/// Local midnight [days] calendar days after [day].
+///
+/// Adding a `Duration` of whole days adds exact 24h steps, which land at 23:00
+/// or 01:00 once the clocks have changed in between.
+DateTime addDays(DateTime day, int days) =>
+    DateTime(day.year, day.month, day.day + days);
+
+/// Calendar days from [from] to [to], whatever the clocks did in between.
+int daysBetween(DateTime from, DateTime to) => DateTime.utc(
+  to.year,
+  to.month,
+  to.day,
+).difference(DateTime.utc(from.year, from.month, from.day)).inDays;
